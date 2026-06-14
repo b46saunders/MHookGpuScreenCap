@@ -1,0 +1,736 @@
+# ScreenCapHelper Plan
+
+## Purpose
+
+Build a small, isolated Windows desktop utility that lets the user select a rectangular screen region and copies its monitor-local physical-pixel coordinates to the clipboard as compact JSON.
+
+The utility is launch-and-exit. A Windows shortcut or other external launcher can provide a keyboard shortcut; the application itself does not remain resident or register a global hotkey.
+
+## Scope
+
+### Included
+
+- WPF application written in C# and targeting `net9.0-windows`.
+- Immediate capture mode on launch, with no main window or system tray icon.
+- Selection on the monitor containing the mouse pointer at launch.
+- Visual dimming overlay and drag feedback.
+- Monitor-local physical-pixel coordinates.
+- Clipboard JSON output.
+- Cancellation and failure handling.
+- Single-instance enforcement.
+- Debug-level Serilog logging beside the executable.
+- Isolated solution, tests, documentation, and publish script under `screencaphelper`.
+- Self-contained, single-file `win-x64` executable plus `appsettings.json`.
+
+### Excluded
+
+- Capturing or copying image pixels.
+- A resident tray application or application-managed global hotkey.
+- Cross-monitor selections.
+- Frozen screenshot backgrounds.
+- Magnification, keyboard adjustment, or other precision tools.
+- ARM64 or x86 publishing.
+- An explicit minimum Windows-version check.
+- Integration with `MHookGpuScreenCap.sln` or its projects.
+- Automated end-to-end desktop input tests.
+
+## Repository Layout
+
+Create an independent solution inside `screencaphelper`:
+
+```text
+screencaphelper/
+  ScreenCapHelper.sln
+  PLAN.md
+  README.md
+  publish.ps1
+  src/
+    ScreenCapHelper/
+      ScreenCapHelper.csproj
+      App.xaml
+      App.xaml.cs
+      app.manifest
+      appsettings.json
+      ...
+  tests/
+    ScreenCapHelper.Tests/
+      ScreenCapHelper.Tests.csproj
+      ...
+  publish/                 # generated and ignored
+```
+
+The helper solution must not be added to `MHookGpuScreenCap.sln` and must not reference existing repository projects.
+
+## Decision Log
+
+This section records the complete planning interview. Answers are normalized for clarity without changing the agreed decisions.
+
+1. **Which UI framework should the helper use?**
+   **Answer:** WPF.
+
+2. **Should it be an always-running tray application or a launch-and-exit tool?**
+   **Answer:** Launch and exit.
+
+3. **Should capture begin immediately or after showing a small window?**
+   **Answer:** Begin immediately on launch.
+
+4. **Should a selection cross monitor boundaries or remain on one monitor?**
+   **Answer:** Remain on one monitor.
+
+5. **Should coordinates be monitor-local or virtual-desktop coordinates?**
+   **Answer:** Monitor-local coordinates.
+
+6. **Should the clipboard JSON contain only the rectangle or also monitor metadata?**
+   **Answer:** Only `x`, `y`, `width`, and `height`.
+
+7. **Should a drag from `(100, 100)` to `(200, 200)` produce width `100` and height `100`?**
+   **Answer:** Yes.
+
+8. **Should capture use a visual overlay or leave the screen unchanged except for a border?**
+   **Answer:** Use a visual overlay.
+
+9. **Should `Esc`, right-click, a zero-area selection, and focus loss cancel without changing the clipboard?**
+   **Answer:** Yes.
+
+10. **Should dragging in any direction be supported and normalized?**
+    **Answer:** Yes.
+
+11. **Should the active monitor be the one under the mouse pointer at launch?**
+    **Answer:** Yes.
+
+12. **Should the app show a copied confirmation or exit immediately after success?**
+    **Answer:** Exit immediately.
+
+13. **Should clipboard writes retry briefly and show the JSON in an error dialog if retries are exhausted?**
+    **Answer:** Yes.
+
+14. **Which deployment architecture and mode should be used?**
+    **Answer:** Windows x64, self-contained.
+
+15. **Should the overlay show the live desktop or a frozen screenshot?**
+    **Answer:** Show the live desktop.
+
+16. **Are crosshair and live coordinates sufficient, without magnification or keyboard nudging?**
+    **Answer:** Yes; keep the scope small.
+
+17. **Should every nonzero rectangle, including `1 x 1`, be accepted?**
+    **Answer:** Yes.
+
+18. **Should cancellation or failure preserve the existing clipboard?**
+    **Answer:** Yes.
+
+19. **Should the helper remain fully isolated with its own solution and no references to existing projects?**
+    **Answer:** Yes.
+
+20. **Should diagnostics be omitted or written to a file?**
+    **Answer:** Write a log file next to the executable using the same configuration pattern as the repository.
+
+21. **Should default logging be Debug or warnings/errors only?**
+    **Answer:** Debug.
+
+22. **Should only one active capture process be allowed?**
+    **Answer:** Yes.
+
+23. **Should clipboard text use lowercase compact JSON with no whitespace or trailing newline?**
+    **Answer:** Yes.
+
+24. **Should output use physical pixels under Per-Monitor DPI Aware V2?**
+    **Answer:** Yes.
+
+25. **Should `Esc` cancel while all other keyboard input is ignored?**
+    **Answer:** Yes.
+
+26. **Should left-drag select, right-click cancel, and other mouse buttons do nothing?**
+    **Answer:** Yes.
+
+27. **Should the overlay be topmost and cancel if focus is stolen, without blocking system shortcuts?**
+    **Answer:** Yes.
+
+28. **Is a two-file deployment containing `ScreenCapHelper.exe` and `appsettings.json` acceptable?**
+    **Answer:** Yes.
+
+29. **Should failure to write logs beside the executable be nonfatal?**
+    **Answer:** Yes.
+
+30. **Should deterministic logic receive unit tests while desktop interaction remains a manual smoke test?**
+    **Answer:** Yes.
+
+31. **Should the isolated solution contain `ScreenCapHelper` and `ScreenCapHelper.Tests`?**
+    **Answer:** Yes.
+
+32. **Should `publish.ps1` create a Release, self-contained, single-file `win-x64` build under `screencaphelper/publish`?**
+    **Answer:** Yes.
+
+33. **Should generated publish output and local logs be ignored by Git?**
+    **Answer:** Yes.
+
+34. **Should the cyan border be drawn outside the selected pixel area where possible?**
+    **Answer:** Yes.
+
+35. **Should an endpoint leaving the active monitor be clamped without physically confining the cursor?**
+    **Answer:** Yes.
+
+36. **Should left-button down begin selection, capture the mouse, and cancel if capture is lost?**
+    **Answer:** Yes.
+
+37. **Should the app enforce Windows 11 22H2 or later as a minimum version?**
+    **Answer:** No explicit Windows-version requirement. Target `net9.0-windows`, test on Windows 11, and do not intentionally block Windows 10.
+
+38. **Should exit codes be `0` success, `1` cancellation, `2` second instance, and `3` failure?**
+    **Answer:** Yes.
+
+39. **What should the live coordinate label display?**
+    **Answer:** Only compact `x`, `y`, `h`, and `w` values, for example `x:120 y:80 h:480 w:640`.
+
+40. **Should the dimming overlay use approximately 35% black opacity?**
+    **Answer:** Yes.
+
+41. **Should the selection border be a two-pixel bright cyan border?**
+    **Answer:** Yes.
+
+42. **Should planning end with a plan document or proceed directly into implementation?**
+    **Answer:** Create the plan document before implementation.
+
+## User Workflow
+
+1. The user launches `ScreenCapHelper.exe`, commonly through a Windows shortcut with an externally configured shortcut key.
+2. The process acquires a single-instance lock. If another capture is active, it logs the condition and exits with code `2`.
+3. The application determines which monitor currently contains the mouse pointer.
+4. A topmost overlay immediately covers and dims only that monitor.
+5. The user holds the left mouse button and drags in any direction.
+6. During the drag, the application shows a live border and a compact label in this form:
+
+   ```text
+   x:120 y:80 h:480 w:640
+   ```
+
+7. Releasing the left mouse button normalizes the rectangle, writes compact JSON to the clipboard, and exits immediately.
+
+No success notification is shown after the clipboard write.
+
+## Coordinate Contract
+
+- Coordinates and dimensions are physical screen pixels, not WPF device-independent units.
+- The process declares Per-Monitor DPI Aware V2 in its application manifest.
+- The selected monitor's physical top-left pixel is `(0, 0)`.
+- The JSON never contains virtual-desktop coordinates or negative coordinates.
+- Selection uses half-open bounds: the starting edge is inclusive and the ending edge is exclusive.
+- A drag from `(100, 100)` to `(200, 200)` produces width `100` and height `100`.
+- Reverse-direction drags are normalized to top-left `x` and `y` with positive width and height.
+- Any nonzero selection is valid, including `1 x 1`.
+- A zero-width or zero-height selection is a cancellation and does not modify the clipboard.
+- If the pointer leaves the active monitor while dragging, clamp the selection endpoint to the nearest monitor edge. Do not physically confine the cursor.
+
+## Clipboard Contract
+
+For a valid selection, place exactly this shape on the clipboard as plain text:
+
+```json
+{"x":120,"y":80,"width":640,"height":480}
+```
+
+Requirements:
+
+- Lowercase property names.
+- Property order: `x`, `y`, `width`, `height`.
+- No indentation or other optional whitespace.
+- No trailing newline.
+- Serialize with `System.Text.Json`; do not construct JSON through string concatenation.
+- Retry clipboard writes briefly because another Windows process can temporarily hold the clipboard.
+- Keep clipboard retry timings in one testable policy rather than scattering delays through UI code.
+- If all retries fail, show an error dialog containing the JSON, log the failure, and exit with code `3`.
+- Cancellation and unrelated errors must leave the existing clipboard unchanged.
+
+## Overlay Design
+
+- Create a borderless, topmost WPF window covering exactly the active monitor.
+- Activate and focus the overlay immediately.
+- Use a black dimming layer at approximately 35% opacity.
+- Use a crosshair cursor.
+- Begin selection on left-button down and capture the mouse until release.
+- Allow dragging in every direction.
+- Render the selected area clear rather than dimmed.
+- Draw a bright cyan, two-physical-pixel border outside the selected pixel area where monitor bounds permit.
+- Place the live coordinate label outside the rectangle when space permits; move it inside when required to keep it visible.
+- Ignore middle and extra mouse buttons.
+- Right-click cancels.
+- `Esc` cancels; all other keys are ignored.
+- Losing activation, focus, or mouse capture unexpectedly cancels and exits so an overlay cannot remain stuck.
+- Do not use exclusive fullscreen or interfere with Windows shortcuts such as `Alt+Tab`.
+- Use the live desktop beneath the transparent overlay; do not take a screenshot.
+
+The overlay's drawing math must account for monitor DPI so visual borders and labels align with physical-pixel selection bounds while WPF renders in device-independent units.
+
+## Application Lifecycle
+
+- Build with `OutputType` set to `WinExe`; no console window may flash during normal launch.
+- The application has no conventional main window.
+- Acquire a named mutex early enough to prevent two overlays appearing.
+- Initialize logging on a best-effort basis.
+- Install handlers for dispatcher and process-level unhandled exceptions.
+- Resolve the pointer monitor and display the overlay.
+- Flush and close Serilog during all graceful exits and best-effort exception cleanup.
+
+Exit codes:
+
+| Code | Meaning |
+| ---: | --- |
+| `0` | Valid selection copied successfully |
+| `1` | User cancellation or invalid zero-area selection |
+| `2` | Another helper instance is active |
+| `3` | Clipboard failure or unexpected application failure |
+
+## Logging
+
+Follow the Serilog configuration/bootstrap pattern already used by the repository's WPF test host, adjusted so logs are beside the helper executable.
+
+- Load Serilog settings from `appsettings.json` with reload disabled.
+- Default minimum level is `Debug`; override `Microsoft` and `System` to `Warning`.
+- Use the file sink with a one-second flush interval.
+- Enrich with log context, machine name, and thread ID.
+- Resolve the active log path from `AppContext.BaseDirectory`:
+
+  ```text
+  log-latest.txt
+  ```
+
+- At startup, rotate an existing active log to:
+
+  ```text
+  log-latest.YYYYMMDD-HHMMSS.old
+  ```
+
+- Add a numeric suffix if the archive name already exists.
+- Log startup, selected monitor identity and physical bounds, DPI information, drag result, clipboard attempts, cancellation reason, single-instance rejection, shutdown, and exceptions.
+- Do not log on every mouse-move event. Log the completed normalized rectangle once.
+- A failure to create, rotate, configure, or write the log is nonfatal. Capture must continue without logging.
+- Do not show a logging-error dialog.
+
+Although the configuration can retain the repository's console sink for pattern consistency, `WinExe` means it is not a user-facing diagnostic channel. The file is authoritative.
+
+## Architecture
+
+Keep the implementation small, but separate OS interaction from deterministic logic:
+
+- `App`: startup, mutex, exit codes, exception handling, and shutdown.
+- `LogBootstrapper`: best-effort Serilog setup, path resolution, and rotation.
+- `MonitorService`: cursor lookup, monitor selection, physical monitor bounds, and DPI data through Win32 APIs.
+- `SelectionWindow`: WPF overlay, pointer/keyboard input, mouse capture, and rendering.
+- `SelectionGeometry`: clamping, reverse-drag normalization, half-open bounds, and physical/DIP conversion.
+- `SelectionResult`: immutable `x`, `y`, `width`, and `height` value.
+- `SelectionJsonSerializer`: deterministic compact `System.Text.Json` output.
+- `ClipboardWriter`: clipboard access and bounded retry policy.
+
+Use direct P/Invoke only for capabilities WPF does not expose reliably, such as physical cursor/monitor discovery and DPI information. Keep declarations centralized and use Windows SDK types where practical.
+
+## DPI and Monitor Implementation Notes
+
+- Declare Per-Monitor DPI Aware V2 before creating any WPF windows, preferably through the manifest.
+- Obtain the physical cursor position and select the nearest containing monitor with Win32 monitor APIs.
+- Read the selected monitor's physical bounds.
+- Position the WPF overlay using the monitor's desktop location converted to WPF units for that monitor.
+- Convert pointer positions to physical coordinates before normalization and JSON generation.
+- Do not infer physical pixels by assuming 96 DPI.
+- Test mixed-DPI conversion as pure arithmetic where possible.
+- Manually verify on monitors positioned left, right, above, and below the primary display, even though output remains monitor-local.
+
+## Error Handling
+
+- `Esc`, right-click, zero-area release, focus loss, and unexpected mouse-capture loss are cancellations with exit code `1`.
+- If monitor discovery fails, show one concise error dialog, log when available, and exit with code `3`.
+- If clipboard retries are exhausted, show one concise error dialog containing the JSON that could not be copied and exit with code `3`.
+- Unexpected exceptions show a concise error dialog, log full exception details when available, and exit with code `3`.
+- Avoid multiple dialogs for the same failure.
+- Release mouse capture, close the overlay, release the mutex, and flush logging during cleanup.
+
+## Testing
+
+Use xUnit in `ScreenCapHelper.Tests`.
+
+Automated unit tests must cover:
+
+- Rectangle normalization in all four drag directions.
+- Half-open edge semantics.
+- Minimum `1 x 1` selection.
+- Zero-width and zero-height rejection.
+- Endpoint clamping to every monitor edge.
+- Monitor-local coordinate conversion when the monitor has a nonzero or negative virtual-desktop origin.
+- WPF unit to physical-pixel conversion at representative scale factors, including mixed X/Y values if supported by the conversion abstraction.
+- Compact JSON property names, order, whitespace, and absence of a trailing newline.
+- Clipboard retry policy: immediate success, transient failures followed by success, and exhausted retries.
+- Log rotation archive naming and collision suffix behavior without requiring writes beside the test executable.
+
+Do not automate actual global mouse input, focus stealing, or the Windows clipboard in the unit suite.
+
+Manual smoke-test checklist:
+
+1. Launch on each available monitor and confirm only the pointer monitor dims.
+2. Test all four drag directions and compare the preview label with clipboard JSON.
+3. Test `1 x 1`, monitor edges, and dragging outside each edge.
+4. Test Windows scaling at 100%, 125%, 150%, and mixed-DPI monitors where available.
+5. Confirm `Esc`, right-click, click-without-drag, `Alt+Tab`, and focus loss leave the clipboard unchanged.
+6. Launch a second instance and confirm no second overlay appears and exit code `2` is returned.
+7. Temporarily lock the clipboard and verify retries and final error behavior.
+8. Run from a location where logs cannot be written and confirm capture still works.
+9. Confirm `log-latest.txt` is created beside the executable when writable and rotates on the next run.
+10. Confirm no console window or post-success notification appears.
+
+## Dependencies
+
+Use the repository's pinned Serilog package family and compatible .NET 9 configuration packages:
+
+- `Serilog`
+- `Serilog.Settings.Configuration`
+- `Serilog.Sinks.File`
+- `Serilog.Sinks.Console`
+- `Serilog.Enrichers.Environment`
+- `Serilog.Enrichers.Thread`
+- `Microsoft.Extensions.Configuration.Json`
+
+Use xUnit and the existing repository test package conventions for the test project. Pin every package version explicitly.
+
+No screen-capture library is needed because the tool records geometry and does not capture pixels.
+
+## Implementation Plan
+
+### Implementation Workflow
+
+Work proceeds one phase at a time. Every phase has a mandatory completion gate copied from the main project's implementation workflow:
+
+1. Implement only the current phase. Do not pull work forward from later phases unless it is strictly required to make the current phase compile or test.
+2. Restore and build the complete isolated `ScreenCapHelper.sln`, then run every test available at that point.
+3. Fix all failures and warnings before presenting the phase for review. Warnings are errors. If an external or hardware prerequisite prevents verification, document the exact blocker, attempted command, and available evidence instead of treating the phase as complete.
+4. Update the progress tracker, decisions, architecture, implementation details, and phase notes in this document so they describe the repository as actually built rather than the original intention.
+5. Update `README.md` with any commands, prerequisites, deployment details, logging behavior, troubleshooting, limitations, or implementation-status changes introduced by the phase.
+6. Present the completed changes and exact verification results to the user, including test totals and any manual checks or remaining blockers.
+7. Ask whether the user is happy with the phase and whether they want to commit it.
+8. Do not begin the next phase until the user explicitly approves proceeding. If a commit is requested, create and verify that commit before starting the next phase.
+
+The standard automated verification sequence, once the solution exists, is:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+```
+
+Run these commands from `screencaphelper`. Add Release build/test and phase-specific checks when the current phase changes publishing or runtime behavior. Do not rely on tests from the root `MHookGpuScreenCap.sln` to validate this isolated tool.
+
+### Progress Tracker
+
+Update this table at the end of each phase. A phase is `Complete` only after its completion gate has passed and the user has approved proceeding.
+
+| Phase | Status | Verification | User approval |
+| ---: | --- | --- | --- |
+| 1. Scaffold isolated solution | Not started | Not run | Pending |
+| 2. Deterministic domain logic | Not started | Not run | Pending |
+| 3. Native monitor and DPI interop | Not started | Not run | Pending |
+| 4. Best-effort logging | Not started | Not run | Pending |
+| 5. Overlay window | Not started | Not run | Pending |
+| 6. Input and cancellation state machine | Not started | Not run | Pending |
+| 7. Clipboard output | Not started | Not run | Pending |
+| 8. Application lifecycle and exit codes | Not started | Not run | Pending |
+| 9. Publish and Git hygiene | Not started | Not run | Pending |
+| 10. Documentation and final validation | Not started | Not run | Pending |
+
+Allowed status values are `Not started`, `In progress`, `Blocked`, `Awaiting approval`, and `Complete`.
+
+### Phase Notes Convention
+
+After implementing a phase, add a `Phase N Implementation Notes` subsection immediately after that phase. Record:
+
+- The files and behavior actually added or changed.
+- Material design decisions made during implementation.
+- Any deliberate deferrals to later phases.
+- Exact restore, build, test, publish, and manual-check commands run.
+- Date, pass/fail counts, warning/error counts, and relevant runtime observations.
+- External blockers and residual verification items.
+- The commit hash when the user requests and approves a phase commit.
+
+Do not rewrite planned work as though it has already happened. Keep planned steps in the phase body and factual completed work in its implementation notes.
+
+Implementation should proceed in the following order.
+
+### Phase 1: Scaffold the Isolated Solution
+
+Create:
+
+- `ScreenCapHelper.sln`
+- `src/ScreenCapHelper/ScreenCapHelper.csproj`
+- `tests/ScreenCapHelper.Tests/ScreenCapHelper.Tests.csproj`
+- Initial WPF `App.xaml` and `App.xaml.cs`
+- `README.md`
+
+Project configuration:
+
+- Target `net9.0-windows`.
+- Set `UseWPF` to `true`, `OutputType` to `WinExe`, nullable reference types on, implicit usings on, and warnings as errors.
+- Pin all package versions explicitly.
+- Reference the application project from the test project.
+- Keep both projects independent of the root solution and projects.
+
+Verification gate:
+
+- `dotnet restore` succeeds from `screencaphelper`.
+- The isolated solution builds in Debug and Release.
+- A placeholder test runs successfully.
+- Update this document and `README.md`, present the phase results, and stop for user approval before Phase 2.
+
+### Phase 2: Implement Deterministic Domain Logic
+
+Add small UI-independent types:
+
+- `SelectionPoint` or an equivalent integer physical-pixel point.
+- `PhysicalBounds` for monitor bounds.
+- `SelectionResult` for normalized monitor-local output.
+- `SelectionGeometry` for endpoint clamping, monitor-origin subtraction, reverse-drag normalization, and zero-area rejection.
+- `DpiTransform` for explicit physical-pixel and WPF-unit conversions.
+- `SelectionJsonSerializer` using source-generated or explicitly configured `System.Text.Json` serialization.
+- Clipboard retry options and a retry executor that accepts an injected write operation and delay abstraction.
+
+Write unit tests before connecting this logic to WPF. Cover all cases listed in the Testing section, including exact JSON text comparison.
+
+Verification gate:
+
+- Domain tests pass without constructing a WPF window or touching the real clipboard.
+- The serializer produces exactly `{"x":120,"y":80,"width":640,"height":480}` for the representative case.
+- Run the complete solution test suite, update documentation and phase notes, and stop for user approval before Phase 3.
+
+### Phase 3: Add Native Monitor and DPI Interop
+
+Create a centralized native interop layer for:
+
+- `GetCursorPos`
+- `MonitorFromPoint`
+- `GetMonitorInfo`
+- Monitor DPI retrieval where required
+- Any window-positioning interop needed after WPF creates the overlay handle
+
+Create `MonitorService` to return one immutable model containing:
+
+- Monitor device name or stable diagnostic identity
+- Virtual-desktop physical bounds
+- Width and height in physical pixels
+- X and Y DPI or equivalent scale factors
+
+Add `app.manifest` declaring Per-Monitor DPI Aware V2 and connect it through the project file. Keep Win32 structures and error handling inside the interop/service boundary.
+
+Verification gate:
+
+- The app can log the pointer monitor's physical bounds and DPI accurately.
+- Manual inspection confirms correct values on the primary monitor and at least one non-primary or scaled monitor when available.
+- Run all available automated tests, record manual hardware evidence, update documentation and phase notes, and stop for user approval before Phase 4.
+
+### Phase 4: Implement Best-Effort Logging
+
+Add `appsettings.json` and `LogBootstrapper` based on the repository test host pattern:
+
+- Resolve `log-latest.txt` beside `ScreenCapHelper.exe`.
+- Rotate an existing active log to a timestamped `.old` file.
+- Add collision suffixes deterministically.
+- Override the configured file path with the resolved absolute path.
+- Configure Debug logging, enrichers, console sink, and file sink.
+- Return a no-op/failure result rather than throwing when logging cannot initialize.
+
+Extract archive-name selection into a testable function and add unit tests for no collision and repeated collision cases.
+
+Verification gate:
+
+- A normal launch creates `log-latest.txt` when the directory is writable.
+- A second launch rotates the first log.
+- The app still starts when its executable directory is not writable.
+- Run the complete solution test suite, update documentation and phase notes, and stop for user approval before Phase 5.
+
+### Phase 5: Implement the Overlay Window
+
+Create `SelectionWindow` as a borderless topmost WPF window with custom drawing. Prefer a single custom `FrameworkElement` or `DrawingVisual`-based surface over many repositioned controls so the four dimmed regions, border, and label update atomically.
+
+Implement:
+
+- Exact active-monitor placement.
+- A transparent window with approximately 35% black dimming outside the selection.
+- A clear selected region.
+- Crosshair cursor.
+- Cyan two-physical-pixel border positioned outside the selected region where bounds allow.
+- Compact live label using `x`, `y`, `h`, and `w`.
+- Label placement outside the rectangle with an inside fallback.
+- WPF-unit rendering derived from physical-pixel state and current monitor DPI.
+
+Do not implement clipboard or shutdown behavior yet. Raise explicit completed/cancelled events carrying the normalized result or cancellation reason.
+
+Verification gate:
+
+- Overlay covers only the pointer monitor.
+- Overlay visuals align with physical pixels at 100% and at one scaled DPI setting.
+- Rendering remains responsive during a fast drag and does not log mouse-move events.
+- Run all available tests, record visual/manual evidence and untested monitor configurations, update documentation and phase notes, and stop for user approval before Phase 6.
+
+### Phase 6: Implement Input and Cancellation State Machine
+
+Use an explicit small state machine such as `Idle`, `Dragging`, and `Completed` to prevent duplicate completion or cancellation.
+
+Implement:
+
+- Left-button down starts a drag and captures the mouse.
+- Mouse movement updates a clamped physical endpoint and invalidates the overlay rendering.
+- Left-button up releases capture and completes a nonzero selection.
+- Reverse drags normalize correctly.
+- `Esc`, right-click, zero-area release, deactivation, focus loss, and unexpected capture loss cancel once.
+- Middle and extra buttons and non-`Esc` keys are ignored.
+- Pointer movement beyond monitor edges clamps the endpoint without calling cursor-clipping APIs.
+
+Take care not to treat the expected mouse-capture release during successful completion as an unexpected cancellation.
+
+Verification gate:
+
+- Every cancellation path closes the overlay once.
+- Dragging in all four directions yields matching preview values.
+- `Alt+Tab` cancels and leaves no hidden topmost window.
+- Run all available tests and the phase-specific manual checks, update documentation and phase notes, and stop for user approval before Phase 7.
+
+### Phase 7: Implement Clipboard Output
+
+Create `ClipboardWriter` around WPF clipboard APIs:
+
+- Run clipboard access on the WPF STA dispatcher thread.
+- Use the tested bounded retry policy for transient clipboard exceptions.
+- Write only after receiving a valid completed selection.
+- Preserve the previous clipboard on every cancellation path.
+- Return a structured success/failure result rather than directly terminating the process.
+
+On exhausted retries, show one error dialog containing the JSON and retain exit code `3`.
+
+Verification gate:
+
+- Successful capture puts the exact expected text on the clipboard with no trailing newline.
+- A simulated transient failure retries and succeeds.
+- An exhausted failure displays the JSON once and exits as a failure.
+- Run the complete solution test suite and clipboard manual checks, update documentation and phase notes, and stop for user approval before Phase 8.
+
+### Phase 8: Wire Application Lifecycle and Exit Codes
+
+Implement startup and shutdown orchestration in `App`:
+
+- Acquire a named mutex before creating the overlay.
+- Return code `2` immediately for a second instance.
+- Initialize best-effort logging.
+- Install dispatcher, task, and process-level exception handlers without reporting one exception multiple times.
+- Discover the active monitor.
+- Show and activate the overlay.
+- On successful selection, serialize, copy, close, and exit with code `0`.
+- On cancellation, close and exit with code `1`.
+- On monitor, clipboard, or unexpected failure, show one concise dialog and exit with code `3`.
+- Release mouse capture, window resources, mutex ownership, and Serilog reliably.
+
+Use one idempotent shutdown path so competing window and exception events cannot change an already selected exit result.
+
+Verification gate:
+
+- All four exit codes can be observed through controlled scenarios.
+- No console window appears.
+- Successful capture exits immediately without a notification.
+- Starting a second process does not create a second overlay.
+- Run all available automated and lifecycle manual tests, update documentation and phase notes, and stop for user approval before Phase 9.
+
+### Phase 9: Add Publish and Git Hygiene
+
+Add `publish.ps1` with strict error handling. It must:
+
+- Resolve all paths from the script directory.
+- Verify the publish target is exactly `screencaphelper/publish` before deleting prior generated output.
+- Restore, test Release, and publish Release for `win-x64`.
+- Set self-contained and single-file publishing.
+- Copy the committed `appsettings.json` beside the executable if publish does not already do so.
+- Verify that the final folder contains `ScreenCapHelper.exe` and `appsettings.json`.
+
+Update the repository `.gitignore` with scoped rules for:
+
+```text
+/screencaphelper/publish/
+/screencaphelper/**/log-latest.txt
+/screencaphelper/**/log-latest.*.old
+```
+
+Verification gate:
+
+- Running `publish.ps1` from any working directory succeeds.
+- The output is self-contained and starts on a machine without relying on the installed .NET desktop runtime.
+- Generated output and logs do not appear in `git status`.
+- Record the publish artifact contents and verification, update documentation and phase notes, and stop for user approval before Phase 10.
+
+### Phase 10: Documentation and Final Validation
+
+Complete `README.md` with:
+
+- Purpose and exact clipboard format.
+- Build, test, and publish commands.
+- How to assign a Windows shortcut key to the executable externally.
+- Exit-code table.
+- Log location and rotation behavior.
+- Known constraints, especially monitor-local coordinates and one-monitor selection.
+- The manual smoke-test checklist.
+
+Run final validation:
+
+1. Build the isolated solution in Release.
+2. Run all unit tests.
+3. Run `publish.ps1`.
+4. Execute the full manual smoke-test checklist.
+5. Inspect the published folder and launch behavior.
+6. Review `git diff` and confirm no root solution/project integration or unrelated file changes.
+
+Completion gate:
+
+- Every acceptance criterion in this document is satisfied.
+- Any untestable hardware-specific case is explicitly recorded in `README.md` as a residual verification item rather than silently assumed.
+- Update final implementation notes and the progress tracker, present complete verification results, and ask whether the user wants the completed tool committed.
+
+## Publish Workflow
+
+Add `publish.ps1` that:
+
+1. Restores the isolated solution.
+2. Runs the unit tests in Release configuration.
+3. Publishes `ScreenCapHelper` for `win-x64` as self-contained and single-file.
+4. Clears and recreates `screencaphelper/publish` only after resolving and verifying that the target is the expected directory.
+5. Places these deployable files in `publish`:
+
+   ```text
+   ScreenCapHelper.exe
+   appsettings.json
+   ```
+
+6. Fails on restore, test, or publish errors.
+
+Expected publish properties include:
+
+```xml
+<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+<SelfContained>true</SelfContained>
+<PublishSingleFile>true</PublishSingleFile>
+```
+
+Framework-dependent and ARM64 artifacts are not required.
+
+## Git Hygiene
+
+- Ignore `screencaphelper/publish/`.
+- Ignore `log-latest.txt` and rotated `log-latest.*.old` files. The repository already ignores `*.log`, but these files use `.txt` and `.old` extensions and need explicit rules.
+- Do not commit build output, test results, generated executables, or local IDE state.
+- Commit `appsettings.json` because it is part of the two-file deployment contract.
+
+## Acceptance Criteria
+
+The implementation is complete when:
+
+1. `ScreenCapHelper.exe` launches directly into an overlay on the monitor under the pointer.
+2. A left-button drag in any direction produces correct monitor-local physical-pixel bounds.
+3. A successful release puts exactly the agreed compact JSON on the clipboard and exits with code `0` without a notification.
+4. Selection cannot extend beyond the starting monitor.
+5. The visual overlay, label, cyan border, and DPI alignment behave correctly on scaled displays.
+6. Cancellation paths preserve the clipboard and exit with code `1`.
+7. Concurrent launch is rejected with code `2`.
+8. Clipboard and unexpected failures are logged, reported once, and exit with code `3`.
+9. Logging follows the repository pattern, writes beside the executable when possible, rotates previous logs, and never prevents capture.
+10. Unit tests pass and the manual smoke-test checklist has been completed on Windows.
+11. `publish.ps1` produces the agreed two-file, self-contained `win-x64` deployment in `screencaphelper/publish`.
