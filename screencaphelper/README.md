@@ -4,9 +4,18 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phase 1 scaffolding is complete and approved. The isolated solution contains a compile-ready WPF application and an xUnit test project with one placeholder test. The application does not implement a window or capture workflow yet.
+Phases 1 and 2 are complete and approved. The application does not implement a window or capture workflow yet.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 1 passed, 0 failed, and 0 skipped.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 25 passed, 0 failed, and 0 skipped.
+
+## Implemented Domain Contracts
+
+- Selection coordinates use monitor-local integer physical pixels and half-open endpoints.
+- Drag endpoints are clamped to the monitor bounds and all four drag directions normalize to positive dimensions.
+- Every nonzero rectangle is accepted, including `1 x 1`; zero width or height is rejected.
+- DPI conversion handles horizontal and vertical scale factors independently.
+- Selection JSON is serialized as lowercase compact text in `x`, `y`, `width`, `height` order with no trailing newline.
+- Clipboard retry behavior is deterministic and testable through injected write and delay operations. Real clipboard access is deferred to Phase 7.
 
 ## Prerequisites
 

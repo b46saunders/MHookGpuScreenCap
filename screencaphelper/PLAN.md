@@ -423,7 +423,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | Phase | Status | Verification | User approval |
 | ---: | --- | --- | --- |
 | 1. Scaffold isolated solution | Complete | Passed: restore; Debug/Release build and test | Approved 2026-06-14 |
-| 2. Deterministic domain logic | Not started | Not run | Pending |
+| 2. Deterministic domain logic | Complete | Passed: 25 Debug/Release tests | Approved 2026-06-14 |
 | 3. Native monitor and DPI interop | Not started | Not run | Pending |
 | 4. Best-effort logging | Not started | Not run | Pending |
 | 5. Overlay window | Not started | Not run | Pending |
@@ -525,6 +525,38 @@ Verification gate:
 - Domain tests pass without constructing a WPF window or touching the real clipboard.
 - The serializer produces exactly `{"x":120,"y":80,"width":640,"height":480}` for the representative case.
 - Run the complete solution test suite, update documentation and phase notes, and stop for user approval before Phase 3.
+
+#### Phase 2 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added UI-independent `SelectionPoint`, `PhysicalBounds`, and `SelectionResult` value types using integer physical-pixel coordinates.
+- Added `SelectionGeometry` with endpoint clamping, four-direction normalization, monitor-origin subtraction, half-open endpoint semantics, full-edge selection support, and zero-area rejection.
+- Added `DpiTransform` with independent X/Y DPI conversion. DIP-to-physical conversion uses explicit midpoint rounding away from zero.
+- Added `SelectionJsonSerializer` using `System.Text.Json`. Serialization metadata on `SelectionResult` fixes lowercase property names and the required `x`, `y`, `width`, `height` order.
+- Added `ClipboardRetryOptions`, `ClipboardRetryResult`, and `ClipboardRetryExecutor`. The executor accepts injected write, delay, and transient-exception classification delegates, so no WPF dispatcher or real clipboard is used in Phase 2 tests.
+- Replaced the Phase 1 placeholder test with focused geometry, DPI, JSON, and retry-policy tests.
+- Deliberately deferred Win32 monitor discovery, WPF rendering/input, and real clipboard access to their planned later phases.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed; both projects were up to date.
+- Debug build: passed with 0 warnings and 0 errors.
+- Release build: passed with 0 warnings and 0 errors.
+- Debug tests: 25 passed, 0 failed, 0 skipped.
+- Release tests: 25 passed, 0 failed, 0 skipped.
+- Exact serializer assertion passed for `{"x":120,"y":80,"width":640,"height":480}` with no newline.
+- Automated tests do not construct a WPF window, call Win32, or access the Windows clipboard.
+- No manual UI checks apply to this deterministic phase.
+- User approved Phase 2 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 3: Add Native Monitor and DPI Interop
 
