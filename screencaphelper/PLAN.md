@@ -425,7 +425,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 1. Scaffold isolated solution | Complete | Passed: restore; Debug/Release build and test | Approved 2026-06-14 |
 | 2. Deterministic domain logic | Complete | Passed: 25 Debug/Release tests | Approved 2026-06-14 |
 | 3. Native monitor and DPI interop | Complete | Passed: 30 tests; two-monitor manual probe | Approved 2026-06-14 |
-| 4. Best-effort logging | Not started | Not run | Pending |
+| 4. Best-effort logging | Complete | Passed: 34 tests; rotation and no-write probes | Approved 2026-06-14 |
 | 5. Overlay window | Not started | Not run | Pending |
 | 6. Input and cancellation state machine | Not started | Not run | Pending |
 | 7. Clipboard output | Not started | Not run | Pending |
@@ -634,6 +634,39 @@ Verification gate:
 - A second launch rotates the first log.
 - The app still starts when its executable directory is not writable.
 - Run the complete solution test suite, update documentation and phase notes, and stop for user approval before Phase 5.
+
+#### Phase 4 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added explicitly pinned `Microsoft.Extensions.Configuration.Json` and repository-matching Serilog packages for configuration, console/file sinks, machine-name enrichment, and thread enrichment.
+- Added committed `appsettings.json`, copied to build output, with Debug default logging, `Microsoft`/`System` Warning overrides, console and one-second-flush file sinks, and the agreed enrichers.
+- Added `LogBootstrapper` to resolve `log-latest.txt` from `AppContext.BaseDirectory`, rotate an existing active log, override the configured file path with the absolute runtime path, and return a structured failure instead of throwing when any logging step fails.
+- Added deterministic `LogArchivePathSelector` collision handling and tests for the base timestamped name and repeated numeric suffixes.
+- Added integration-level bootstrap tests using temporary directories for real file creation, message flushing, rotation, and missing-configuration failure behavior.
+- Updated the Phase 3 startup diagnostic to log startup, selected monitor identity/bounds/DPI, monitor lookup failures, and shutdown. `Debug.WriteLine` remains as a nonessential diagnostic fallback when logging cannot initialize.
+- Deliberately deferred production lifecycle exception handlers and idempotent shutdown orchestration to Phase 8.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed for both projects with the new pinned packages.
+- The first Debug/Release build attempt failed with 7 missing `System.IO` symbol errors in the new logging files. Explicit `System.IO` imports were added; the complete build/test sequence was then rerun successfully.
+- Final Debug build: passed with 0 warnings and 0 errors.
+- Final Release build: passed with 0 warnings and 0 errors.
+- Debug tests: 34 passed, 0 failed, 0 skipped.
+- Release tests: 34 passed, 0 failed, 0 skipped.
+- Two direct Release launches both exited `0`. The first created `log-latest.txt`; the second rotated it to `log-latest.20260614-141308.old` and created a new active log.
+- The active log contained startup, `\\.\DISPLAY1` physical bounds `(0,0,3840,2160)`, DPI `(144,144)`, and shutdown entries.
+- A clean Release build copy under `C:\tmp` was launched with write permission denied on its executable directory. It exited `0`; after restoring permission, the directory contained zero `log-latest*` files. The temporary directory was removed successfully.
+- User approved Phase 4 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 5: Implement the Overlay Window
 

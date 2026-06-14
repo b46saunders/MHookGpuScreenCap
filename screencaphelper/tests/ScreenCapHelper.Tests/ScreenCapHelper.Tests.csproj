@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ScreenCapHelper\ScreenCapHelper.csproj" />
+    <None Include="..\..\src\ScreenCapHelper\appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

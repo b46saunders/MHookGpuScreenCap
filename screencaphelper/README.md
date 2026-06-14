@@ -4,9 +4,9 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phases 1 through 3 are complete and approved. The application does not implement a window or capture workflow yet.
+Phases 1 through 4 are complete and approved. The application does not implement a window or capture workflow yet.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 30 passed, 0 failed, and 0 skipped.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 34 passed, 0 failed, and 0 skipped.
 
 ## Implemented Domain Contracts
 
@@ -23,6 +23,15 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - `MonitorService` selects the monitor nearest the physical cursor position and returns its device name, virtual-desktop physical bounds, and X/Y DPI.
 - On the hardware checked during Phase 3, the service correctly distinguished a 150% primary display at `(0,0)` from a 100% non-primary display with a negative X origin.
 - Until the overlay and application lifecycle phases are implemented, startup performs a diagnostic monitor lookup, writes it to the attached debugger, and exits.
+
+## Logging
+
+- Logging configuration is loaded from `appsettings.json` with reload disabled.
+- The active log is `log-latest.txt` beside `ScreenCapHelper.exe`.
+- An existing active log is rotated at startup to `log-latest.YYYYMMDD-HHMMSS.old`; numeric suffixes avoid collisions.
+- Default logging is Debug, with `Microsoft` and `System` reduced to Warning.
+- File writes flush at one-second intervals and include machine name and thread ID enrichment.
+- Log creation, rotation, configuration, or shutdown failures are nonfatal. The application continues without a log and does not show a logging-error dialog.
 
 ## Prerequisites
 
