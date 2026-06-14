@@ -4,9 +4,9 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phases 1 through 7 are complete and approved. Phase 8 application lifecycle work has not started.
+Phases 1 through 8 are complete and approved. Phase 9 publish and Git hygiene work has not started.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 58 passed, 0 failed, and 0 skipped. Clipboard success, cancellation preservation, real contention retry, and exhausted-failure smoke checks passed on the 150% primary display. The earlier two-monitor input suite remains valid at 150% and 100% DPI.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 61 passed, 0 failed, and 0 skipped. Runtime probes observed all four exit codes, exact clipboard output, silent success/cancellation, one-dialog failure handling, single-instance rejection, mutex reacquisition, and no console window. The earlier two-monitor input suite remains valid at 150% and 100% DPI.
 
 ## Implemented Domain Contracts
 
@@ -46,7 +46,23 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - The clipboard text is exactly `{"x":120,"y":80,"width":640,"height":480}` in lowercase property order, with no optional whitespace or trailing newline.
 - `Esc`, right-click, and every other cancellation path leave the previous clipboard unchanged.
 - If five clipboard attempts are exhausted, one error dialog includes the JSON that could not be copied, the previous clipboard is preserved, and the process exits with code `3`.
-- Full lifecycle exit-code handling, single-instance enforcement, and global exception orchestration remain Phase 8 work.
+
+## Application Lifecycle
+
+- A named per-session mutex prevents concurrent overlays. A second launch creates no window and exits immediately.
+- Dispatcher, unobserved-task, and process-level exceptions route through one first-result-wins termination path, preventing duplicate dialogs and exit-code races.
+- Graceful cleanup releases mouse capture, closes the overlay, flushes logging, releases the mutex, and shuts WPF down explicitly.
+- Monitor/startup, clipboard, and unexpected failures show one concise error dialog. Success, cancellation, and second-instance rejection show no notification.
+- Logging remains best-effort and never prevents capture or shutdown.
+
+Exit codes:
+
+| Code | Meaning |
+| ---: | --- |
+| `0` | Selection copied successfully |
+| `1` | Cancellation, including a zero-area selection |
+| `2` | Another ScreenCapHelper instance is active |
+| `3` | Clipboard, startup/monitor, or unexpected failure |
 
 ## Prerequisites
 

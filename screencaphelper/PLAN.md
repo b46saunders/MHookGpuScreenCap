@@ -429,7 +429,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 5. Overlay window | Complete | Passed: 36 tests; 100%/150% visual checks | Approved 2026-06-14 |
 | 6. Input and cancellation state machine | Complete | Passed: 53 tests; two-monitor input/cancellation smoke suite | Approved 2026-06-14 |
 | 7. Clipboard output | Complete | Passed: 58 tests; clipboard success, retry, exhaustion, and cancellation smoke checks | Approved 2026-06-14 |
-| 8. Application lifecycle and exit codes | Not started | Not run | Pending |
+| 8. Application lifecycle and exit codes | Complete | Passed: 61 tests; all exit codes and lifecycle smoke checks | Approved 2026-06-14 |
 | 9. Publish and Git hygiene | Not started | Not run | Pending |
 | 10. Documentation and final validation | Not started | Not run | Pending |
 
@@ -862,6 +862,42 @@ Verification gate:
 - Successful capture exits immediately without a notification.
 - Starting a second process does not create a second overlay.
 - Run all available automated and lifecycle manual tests, update documentation and phase notes, and stop for user approval before Phase 9.
+
+#### Phase 8 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added a named `Local\ScreenCapHelper.SelectionOverlay` mutex acquired before monitor discovery and overlay creation. A contending process creates no window and exits with code `2`; owned mutex release is tracked and disposal tolerates exceptional teardown.
+- Added a thread-safe first-result-wins termination gate. Success, cancellation, second-instance rejection, startup/monitor failure, clipboard failure, and unexpected exceptions now select one terminal exit code and cannot override each other.
+- Set WPF to explicit shutdown and centralized cleanup. The selected exit code is established before closing windows; cleanup releases mouse capture, closes the overlay, flushes Serilog, disposes mutex ownership, removes global handlers, and calls `Shutdown` once.
+- Installed dispatcher, unobserved-task, and process-level exception handlers. Unobserved task exceptions are marked observed, dispatcher exceptions are marked handled only after centralized termination begins, and off-dispatcher failures marshal cleanup and dialog work to the WPF dispatcher with a bounded fallback.
+- Failure dialogs are exactly-once through the termination gate. Startup failures use an ownerless dialog when no overlay exists; clipboard failures retain the JSON. Success, cancellation, and second-instance rejection remain silent.
+- Added tests for concurrent terminal-result selection and real named-mutex contention/reacquisition, increasing the suite from 58 to 61 tests.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed; both projects were up to date. The sandboxed attempt could not read the user-level NuGet configuration, and the required command passed with scoped permission.
+- Final Debug build: passed with 0 warnings and 0 errors.
+- Final Release build: passed with 0 warnings and 0 errors.
+- Final Debug tests: 61 passed, 0 failed, 0 skipped.
+- Final Release tests: 61 passed, 0 failed, 0 skipped.
+- A successful physical drag copied exactly `{"x":300,"y":300,"width":450,"height":375}` and exited `0` without a notification. A transient clipboard lock still retried successfully and exited `0`.
+- `Esc`, right-click, and zero-area release each preserved a clipboard sentinel, removed the overlay, and exited `1`.
+- While one overlay was active, a second process displayed no window and exited `2`. Cancelling the owner and immediately launching again succeeded, confirming mutex release and reacquisition.
+- Controlled clipboard exhaustion displayed exactly one dialog containing the JSON, preserved the clipboard, and exited `3`.
+- A named wait-handle type collision forced a controlled startup failure before overlay creation. Exactly one ownerless `Could not start screen selection.` dialog appeared and the process exited `3`.
+- The lifecycle harness observed one overlay window and zero `ConsoleWindowClass` windows during normal launch. Every probe process terminated with no hidden topmost overlay left behind.
+- Recent graceful-exit logs contain flushed shutdown records for exercised exit codes `0`, `1`, and `3`. Second-instance logging remained best-effort because the active owner held the current log file; the rejected process still exited cleanly with code `2`.
+- The first restricted runtime attempt could not call `GetCursorPos`, which exercised the startup-failure path and exposed a null owner-window dialog bug. The ownerless overload was added, rebuilt, and verified by the controlled startup-failure probe.
+- User approved Phase 8 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 9: Add Publish and Git Hygiene
 
