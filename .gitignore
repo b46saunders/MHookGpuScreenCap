@@ -432,3 +432,8 @@ FodyWeavers.xsd
 /appsettings.json
 /.dotnet-home/
 TestResults/
+
+# ScreenCapHelper generated output
+/screencaphelper/publish/
+/screencaphelper/**/log-latest.txt
+/screencaphelper/**/log-latest.*.old

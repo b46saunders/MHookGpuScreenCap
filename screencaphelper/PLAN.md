@@ -430,7 +430,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 6. Input and cancellation state machine | Complete | Passed: 53 tests; two-monitor input/cancellation smoke suite | Approved 2026-06-14 |
 | 7. Clipboard output | Complete | Passed: 58 tests; clipboard success, retry, exhaustion, and cancellation smoke checks | Approved 2026-06-14 |
 | 8. Application lifecycle and exit codes | Complete | Passed: 61 tests; all exit codes and lifecycle smoke checks | Approved 2026-06-14 |
-| 9. Publish and Git hygiene | Not started | Not run | Pending |
+| 9. Publish and Git hygiene | Complete | Passed: Debug/Release builds and 61 tests; guarded win-x64 self-contained publish and cancellation smoke | Approved 2026-06-14 |
 | 10. Documentation and final validation | Not started | Not run | Pending |
 
 Allowed status values are `Not started`, `In progress`, `Blocked`, `Awaiting approval`, and `Complete`.
@@ -924,6 +924,30 @@ Verification gate:
 - The output is self-contained and starts on a machine without relying on the installed .NET desktop runtime.
 - Generated output and logs do not appear in `git status`.
 - Record the publish artifact contents and verification, update documentation and phase notes, and stop for user approval before Phase 10.
+
+#### Phase 9 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added `publish.ps1` with strict PowerShell error handling. Every repository path is resolved from `$PSScriptRoot`; the script temporarily enters that directory so `dotnet` consistently discovers the repository `global.json`, then restores the caller's original location.
+- The script restores the isolated solution through the root `NuGet.Config`, builds and tests Release, restores `win-x64` publish assets, and publishes `ScreenCapHelper.csproj` with `--self-contained true` and `PublishSingleFile=true`. Publish properties remain script-scoped and do not alter normal project builds.
+- Publish cleanup resolves and validates the exact `<screencaphelper>/publish` absolute path, parent, and leaf name. It rejects files and reparse points before recursive deletion, recreates only that directory, copies `appsettings.json`, verifies required artifacts, and compares the source and published configuration SHA-256 hashes.
+- Added only the requested scoped `.gitignore` rules for generated ScreenCapHelper publish output, active logs, and rotated logs.
+- The .NET 9 WPF single-file publication emits five native support DLLs in addition to the contractual executable and configuration file. The final artifact inventory is: `appsettings.json` (435 bytes), `D3DCompiler_47_cor3.dll` (4,741,488 bytes), `PenImc_cor3.dll` (157,992 bytes), `PresentationNative_cor3.dll` (1,235,240 bytes), `ScreenCapHelper.exe` (126,745,374 bytes), `vcruntime140_cor3.dll` (124,544 bytes), and `wpfgfx_cor3.dll` (1,955,624 bytes).
+
+Verification performed on 2026-06-14:
+
+- From `screencaphelper`: `dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config`; `dotnet build ScreenCapHelper.sln --no-restore --configuration Debug`; `dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug`; `dotnet build ScreenCapHelper.sln --no-restore --configuration Release`; `dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release`.
+- Debug and Release builds each completed with 0 warnings and 0 errors. Debug and Release tests each passed 61, failed 0, and skipped 0.
+- From `screencaphelper` and separately from `C:\tmp`: `powershell -NoProfile -ExecutionPolicy Bypass -File <absolute-path-to-screencaphelper>\publish.ps1`. Both successful script runs rebuilt and retested Release with 0 warnings/errors and 61 passing tests before publishing.
+- The non-script-directory run used SDK `9.0.315` selected through the repository `global.json`. An initial probe exposed current-directory SDK discovery selecting an installed .NET 10 preview; pushing the script directory around `dotnet` calls fixed that portability defect before final verification.
+- A stale marker inside `publish` was removed by the next run while a sibling `publish-safety-neighbor.marker` remained untouched. The temporary sibling marker was removed after the check.
+- The published executable PE machine is `0x8664` (AMD64). Publish arguments and output confirm `win-x64`, self-contained, single-file deployment; no managed application DLL, `.deps.json`, or `.runtimeconfig.json` is present. WPF native support DLLs remain beside the bundle as permitted by the deployment contract.
+- The published executable was launched directly from `screencaphelper/publish` by a probe running in `C:\tmp`. It created a visible overlay, accepted `Esc`, and exited cleanly with cancellation code `1`, independently of `bin` output.
+- Published `appsettings.json` matched the committed source with SHA-256 `09AAD1946F9120A44601D39F9F8542A358E6C3A66A029A3F776CF61374D80E46`.
+- `git check-ignore -v` matched the new scoped rules for `publish/ScreenCapHelper.exe`, `log-latest.txt`, and `log-latest.20260614-120000.old`. Generated output and representative logs were absent from `git status`; the pre-existing root `README.md`, `plan-testharness.md`, `.idea`, `Fixtures`, and `runtime-deps` changes remained visible.
+- Final review found no modification to `MHookGpuScreenCap.sln`, no project references to existing repository projects, and no Phase 10 work was started.
+- User approved Phase 9 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 10: Documentation and Final Validation
 
