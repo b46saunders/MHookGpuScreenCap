@@ -426,7 +426,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 2. Deterministic domain logic | Complete | Passed: 25 Debug/Release tests | Approved 2026-06-14 |
 | 3. Native monitor and DPI interop | Complete | Passed: 30 tests; two-monitor manual probe | Approved 2026-06-14 |
 | 4. Best-effort logging | Complete | Passed: 34 tests; rotation and no-write probes | Approved 2026-06-14 |
-| 5. Overlay window | Not started | Not run | Pending |
+| 5. Overlay window | Complete | Passed: 36 tests; 100%/150% visual checks | Approved 2026-06-14 |
 | 6. Input and cancellation state machine | Not started | Not run | Pending |
 | 7. Clipboard output | Not started | Not run | Pending |
 | 8. Application lifecycle and exit codes | Not started | Not run | Pending |
@@ -691,6 +691,43 @@ Verification gate:
 - Overlay visuals align with physical pixels at 100% and at one scaled DPI setting.
 - Rendering remains responsive during a fast drag and does not log mouse-move events.
 - Run all available tests, record visual/manual evidence and untested monitor configurations, update documentation and phase notes, and stop for user approval before Phase 6.
+
+#### Phase 5 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added borderless, transparent, non-taskbar, topmost `SelectionWindow` with a crosshair cursor.
+- Added physical `SetWindowPos` placement so the HWND covers exactly the selected monitor, including negative virtual-desktop origins.
+- Added one custom `FrameworkElement` renderer that atomically draws four approximately 35% black dim regions, a clear selection interior, a bright cyan two-physical-pixel outside border, and the compact `x`, `y`, `h`, `w` label.
+- Rendering converts physical selection coordinates independently through the monitor's X/Y DPI transform. The label is placed above the rectangle when possible, below otherwise, and inside as a final bounds-preserving fallback.
+- Added explicit `SelectionCompleted` and `SelectionCancelled` event contracts carrying the normalized result or cancellation reason. Phase 5 does not connect mouse, keyboard, clipboard, or completion shutdown behavior.
+- Added a temporary Phase 5 startup diagnostic that displays a centered half-monitor preview for two seconds and closes automatically. Phase 6 will replace this diagnostic with the real input state machine.
+- Added STA unit tests for the completion and cancellation event contracts.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed; both projects were up to date.
+- Initial Debug and Release builds passed with 0 warnings and 0 errors.
+- The first test run found both new WPF contract tests executing on xUnit's MTA thread. The tests were moved to explicit STA threads; the full sequence then passed.
+- Final Debug build: passed with 0 warnings and 0 errors.
+- Final Release build: passed with 0 warnings and 0 errors.
+- Final Debug tests: 36 passed, 0 failed, 0 skipped.
+- Final Release tests: 36 passed, 0 failed, 0 skipped.
+- A temporary Per-Monitor V2 capture helper under `C:\tmp` captured the primary `\\.\DISPLAY1` overlay at physical `3840 x 2160` and 150% scaling. The overlay covered only that monitor; the preview was `(960,540,1920,1080)`, with aligned clear area, dimming, border, and label.
+- The first negative-origin `\\.\DISPLAY2` probe exposed a transient WPF layout crash while moving from the 150% primary display to the 100% secondary display. The renderer was fixed to intersect the selection with the current render surface and defensively prevent negative draw dimensions.
+- After the fix, the secondary `\\.\DISPLAY2` probe exited `0` and captured the full physical `(-2560,0,2560,1440)` monitor. The preview was `(640,360,1280,720)` with correct monitor-only coverage and aligned visuals at 100% scaling.
+- One attempted parallel build/test verification caused a Release output-file lock because build and test targeted the same files concurrently. The prescribed sequence was rerun sequentially and passed; this was a verification orchestration issue, not a product defect.
+- The renderer performs no logging from preview updates or rendering. Real fast-drag input remains Phase 6 work; Phase 5 verification exercised repeated WPF rendering through startup, DPI transition, and screenshot capture without visual stalls after the clipping fix.
+- Monitors above or below the primary display were not available for manual visual inspection in this phase.
+- User approved Phase 5 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 6: Implement Input and Cancellation State Machine
 

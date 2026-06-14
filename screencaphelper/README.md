@@ -4,9 +4,9 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phases 1 through 4 are complete and approved. The application does not implement a window or capture workflow yet.
+Phases 1 through 5 are complete and approved. Mouse and keyboard selection behavior is not implemented yet.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 34 passed, 0 failed, and 0 skipped.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 36 passed, 0 failed, and 0 skipped.
 
 ## Implemented Domain Contracts
 
@@ -32,6 +32,14 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - Default logging is Debug, with `Microsoft` and `System` reduced to Warning.
 - File writes flush at one-second intervals and include machine name and thread ID enrichment.
 - Log creation, rotation, configuration, or shutdown failures are nonfatal. The application continues without a log and does not show a logging-error dialog.
+
+## Overlay Status
+
+- The topmost borderless overlay covers only the monitor under the pointer, including a monitor with a negative virtual-desktop origin.
+- Rendering uses monitor-local physical-pixel state converted through independent X/Y DPI values.
+- The selection interior remains clear over the live desktop; the surrounding monitor is dimmed by approximately 35% black.
+- The selection uses a bright cyan two-physical-pixel outside border and a compact `x`, `y`, `h`, `w` label that stays within the monitor.
+- Phase 5 startup shows a centered diagnostic preview for two seconds and exits. Real drag input and cancellation replace this temporary behavior in Phase 6.
 
 ## Prerequisites
 

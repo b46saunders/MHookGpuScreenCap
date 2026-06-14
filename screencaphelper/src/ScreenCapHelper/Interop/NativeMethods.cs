@@ -5,6 +5,8 @@ namespace ScreenCapHelper.Interop;
 internal static class NativeMethods
 {
     internal const uint MonitorDefaultToNearest = 0x00000002;
+    internal static readonly IntPtr HwndTopmost = new(-1);
+    internal const uint SetWindowPositionShowWindow = 0x0040;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -23,6 +25,17 @@ internal static class NativeMethods
         MonitorDpiType dpiType,
         out uint dpiX,
         out uint dpiY);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetWindowPos(
+        IntPtr window,
+        IntPtr insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
 }
 
 internal enum MonitorDpiType
