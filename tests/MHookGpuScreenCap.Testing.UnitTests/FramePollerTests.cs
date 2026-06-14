@@ -34,6 +34,13 @@ public sealed class FramePollerTests
         Assert.NotEqual(result.First.FrameId, result.Second.FrameId);
     }
 
+    [Fact]
+    public async Task WaitForFreshFrameAsync_ReportsTimeoutSeparatelyFromCancellation()
+    {
+        using var provider = new SequenceFrameProvider(new Frame([0], Guid.Empty, 1, 1));
+        await Assert.ThrowsAsync<TimeoutException>(() => FramePoller.WaitForFreshFrameAsync(provider, "region", Guid.Empty, TimeSpan.FromMilliseconds(30)));
+    }
+
     private sealed class SequenceFrameProvider(params Frame[] frames) : IFrameProvider
     {
         private int _index;

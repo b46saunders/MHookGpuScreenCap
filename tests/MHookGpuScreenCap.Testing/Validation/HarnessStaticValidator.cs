@@ -5,10 +5,10 @@ namespace MHookGpuScreenCap.Testing.Validation;
 
 public static class HarnessStaticValidator
 {
-    public static ValidationResult Validate(HarnessSettings settings, FixtureManifest? manifest, string settingsDirectory, bool includeFileChecks = true)
+    public static ValidationResult Validate(HarnessSettings settings, FixtureManifest? manifest, string settingsDirectory, bool includeFileChecks = true, bool requireManifestFile = true)
     {
         var errors = new List<string>();
-        ValidateSettings(settings, settingsDirectory, includeFileChecks, errors);
+        ValidateSettings(settings, settingsDirectory, includeFileChecks, requireManifestFile, errors);
         if (manifest is not null) ValidateManifest(manifest, settingsDirectory, includeFileChecks, errors);
         return new ValidationResult(errors);
     }
@@ -24,12 +24,12 @@ public static class HarnessStaticValidator
         return new ValidationResult(errors);
     }
 
-    private static void ValidateSettings(HarnessSettings settings, string baseDirectory, bool checkFiles, List<string> errors)
+    private static void ValidateSettings(HarnessSettings settings, string baseDirectory, bool checkFiles, bool requireManifestFile, List<string> errors)
     {
         RequiredFile(settings.Ocr.ModelPath, "Ocr.ModelPath", baseDirectory, checkFiles, errors);
         RequiredFile(settings.Ocr.DictPath, "Ocr.DictPath", baseDirectory, checkFiles, errors);
         RequiredFile(settings.Assets.VideoPath, "Assets.VideoPath", baseDirectory, checkFiles, errors);
-        RequiredFile(settings.Assets.ManifestPath, "Assets.ManifestPath", baseDirectory, checkFiles, errors);
+        if (requireManifestFile) RequiredFile(settings.Assets.ManifestPath, "Assets.ManifestPath", baseDirectory, checkFiles, errors);
         Range(settings.Ocr.MaxThreads, 1, 256, "Ocr.MaxThreads", errors);
         Range(settings.Thresholds.TextSimilarity, 0, 1, "Thresholds.TextSimilarity", errors);
         Range(settings.Thresholds.PerceptualHashDistance, 0, 64, "Thresholds.PerceptualHashDistance", errors);

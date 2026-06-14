@@ -6,12 +6,19 @@ public static class FramePoller
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
-        while (true)
+        try
         {
-            deadline.Token.ThrowIfCancellationRequested();
-            var frame = provider.GetFrame(regionKey);
-            if (frame.FrameId != Guid.Empty && frame.FrameId != previousFrameId) return frame;
-            await Task.Delay(20, deadline.Token);
+            while (true)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                var frame = provider.GetFrame(regionKey);
+                if (frame.FrameId != Guid.Empty && frame.FrameId != previousFrameId) return frame;
+                await Task.Delay(20, deadline.Token);
+            }
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Timed out waiting for a fresh frame for region '{regionKey}'.", exception);
         }
     }
 
@@ -19,12 +26,19 @@ public static class FramePoller
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
-        var first = await WaitForFreshFrameAsync(provider, regionKey, Guid.Empty, timeout, deadline.Token);
-        while (true)
+        try
         {
-            var second = await WaitForFreshFrameAsync(provider, regionKey, first.FrameId, timeout, deadline.Token);
-            if (MeanAbsoluteDifference(first.Buffer, second.Buffer) <= maximumMeanAbsoluteDifference) return (first, second);
-            first = second;
+            var first = await WaitForFreshFrameAsync(provider, regionKey, Guid.Empty, timeout, deadline.Token);
+            while (true)
+            {
+                var second = await WaitForFreshFrameAsync(provider, regionKey, first.FrameId, timeout, deadline.Token);
+                if (MeanAbsoluteDifference(first.Buffer, second.Buffer) <= maximumMeanAbsoluteDifference) return (first, second);
+                first = second;
+            }
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Timed out waiting for stable frames for region '{regionKey}'.", exception);
         }
     }
 

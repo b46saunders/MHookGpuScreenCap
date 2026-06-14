@@ -17,6 +17,13 @@ public sealed class FixtureManifest
         return JsonSerializer.Deserialize<FixtureManifest>(stream, SerializerOptions) ?? throw new InvalidDataException($"Manifest '{path}' was empty.");
     }
 
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        using var stream = File.Create(path);
+        JsonSerializer.Serialize(stream, this, SerializerOptions);
+    }
+
     public static JsonSerializerOptions SerializerOptions { get; } = new()
     {
         PropertyNameCaseInsensitive = true,

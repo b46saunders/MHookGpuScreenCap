@@ -64,4 +64,18 @@ public sealed class HarnessStaticValidatorTests
 
         Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
     }
+
+    [Fact]
+    public void Validate_GenerationModeDoesNotRequireApprovedManifest()
+    {
+        var settings = new HarnessSettings
+        {
+            Ocr = new OcrSettings { ModelPath = "model.onnx", DictPath = "dict.txt", MaxThreads = 4 },
+            Assets = new AssetSettings { VideoPath = "video.mp4", ManifestPath = "missing-approved.json" }
+        };
+
+        var result = HarnessStaticValidator.Validate(settings, null, Environment.CurrentDirectory, includeFileChecks: false, requireManifestFile: false);
+
+        Assert.DoesNotContain(result.Errors, error => error.Contains("ManifestPath", StringComparison.Ordinal));
+    }
 }

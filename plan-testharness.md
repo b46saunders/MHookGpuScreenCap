@@ -310,9 +310,10 @@ Work proceeds one phase at a time. Every phase has a mandatory completion gate:
 2. Build the complete solution and run all tests available at that point.
 3. Fix failures before presenting the phase for review. If an external prerequisite prevents a test from running, document the exact blocker and evidence instead of treating the phase as complete.
 4. Update this document's progress tracker, decisions, and implementation details so it matches the repository as built.
-5. Present the completed changes and verification results to the user.
-6. Ask whether the user is happy with the phase and whether they want to commit it.
-7. Do not begin the next phase until the user approves proceeding. If a commit is requested, create and verify that commit before starting the next phase.
+5. Update `README.md` with any commands, prerequisites, configuration, artifacts, troubleshooting, or implementation-status changes introduced by the phase.
+6. Present the completed changes and verification results to the user.
+7. Ask whether the user is happy with the phase and whether they want to commit it.
+8. Do not begin the next phase until the user approves proceeding. If a commit is requested, create and verify that commit before starting the next phase.
 
 The implementation phases are:
 
@@ -347,6 +348,21 @@ The implementation phases are:
 - No OCR initialization, OCR assertions, fixture manifest, reference image generation, or Phase 3 behavior was added. Production capture and OCR APIs remain unchanged.
 - Verification on June 14, 2026: `dotnet restore MHookGpuScreenCap.sln --configfile NuGet.Config` succeeded. `dotnet build MHookGpuScreenCap.sln --no-restore --configuration Debug` succeeded with 0 warnings and 0 errors. Root `dotnet test --no-restore --no-build --configuration Debug` passed all 21 tests: 18 unit tests and 3 serialized desktop integration tests, with 0 failed and 0 skipped. The real HDR desktop run loaded and controlled the native `1574x866` WPF video host, opened Desktop Duplication, captured the full reported video rectangle, and observed a subsequent varied live-playback frame through the unchanged production `DxgiScreenCapture` API.
 
+## Phase 3 Implementation Notes
+
+- Replaced the placeholder `MHookGpuScreenCap.TestTools` executable with tested `help`, `validate`, full `generate`, and repeatable `--checkpoint` targeted-generation commands. Settings support explicit `--settings` plus the established environment/assembly/repository lookup order. The build copies the complete WPF host under `TestHost` and removes the host-only Serilog configuration from the tool root so it cannot be mistaken for harness settings.
+- Added a separate schema-versioned generation-spec model for manually authored video duration, checkpoint timestamps, and native-pixel line rectangles. Static validation aggregates settings, files, dimensions, duration bounds, IDs, rectangles, thresholds, and requested checkpoint IDs before desktop startup.
+- Added strongly typed `CrnnOcrEngine` construction from `Ocr.ModelPath`, `Ocr.DictPath`, and `Ocr.MaxThreads`; one engine and one OCR attempt are used per tool run/line crop. OCR timeout and cancellation paths wait for in-flight inference to quiesce before disposal.
+- Added the real WPF -> MagicOnion -> DXGI -> OCR runner using existing host, coordinate, occlusion, and `FrameId` stability helpers. It records checkpoint/host timestamps, capture/OCR duration, frame ID, dimensions, raw/normalized text, character confidence, GPU/output/color space, runtime metadata, and redacted OCR asset names plus SHA-256 hashes.
+- Draft output is isolated from approved fixtures. Full generation requires an empty output directory. Targeted generation replaces only requested checkpoints in an existing `draft.expected.json` and preserves unrelated draft entries. Approved fixture directories are rejected. Reference names are deterministic `<checkpoint>--<region>.png` files under `references/`; PNG encoding is lossless. Tool diagnostics include `tool.log`, per-region JSON, and copied WPF `log-latest.txt` on host-related failure. No run-level `summary.json` is produced.
+- Implemented command syntax:
+  - Validate: `dotnet run --project tests/MHookGpuScreenCap.TestTools -- validate --settings .\\appsettings.json --spec .\\Fixtures\\example-capture.generate.json --output .\\TestResults\\DesktopIntegration\\phase3-validate`
+  - Full draft: `dotnet run --project tests/MHookGpuScreenCap.TestTools -- generate --settings .\\appsettings.json --spec .\\Fixtures\\example-capture.generate.json --output .\\TestResults\\DesktopIntegration\\example-capture-draft`
+  - Targeted draft merge: `dotnet run --project tests/MHookGpuScreenCap.TestTools -- generate --settings .\\appsettings.json --spec .\\Fixtures\\example-capture.generate.json --output .\\TestResults\\DesktopIntegration\\example-capture-draft --checkpoint intro --checkpoint title`
+  - Full/targeted draft manifest: `TestResults/DesktopIntegration/example-capture-draft/draft.expected.json`; references: `TestResults/DesktopIntegration/example-capture-draft/references/`. Omitting `--output` creates `TestResults/DesktopIntegration/<command>-<UTC timestamp>-<process id>/`.
+- Verification on June 14, 2026: final restore succeeded; full solution build succeeded with 0 warnings and 0 errors; all 32 fast harness unit tests passed; the two playback-host desktop contract tests passed; root testing excluding only `DxgiCaptureTests` passed 34 tests with 0 failed/skipped. Direct CLI help succeeded, missing-settings execution returned exit code 3, and aggregate invalid settings/spec execution returned exit code 4 with all static failures before output creation.
+- Real DXGI/OCR `validate` and `generate` were not run. The ignored repository-root `appsettings.json` is absent, so valid local `Ocr.ModelPath` and `Ocr.DictPath` values are unavailable. In addition, sandboxed Desktop Duplication returned `E_ACCESSDENIED`; an unsandboxed rerun was blocked pending explicit authorization because it can capture the live desktop. A real run therefore requires a local ignored `appsettings.json`, a manually authored `Fixtures/example-capture.generate.json`, and explicit authorization to capture the unobstructed interactive desktop.
+
 ## Progress Tracker
 
 Keep this section synchronized with actual repository work. A phase may be marked complete only after its build and applicable tests pass and the user approves it.
@@ -354,8 +370,8 @@ Keep this section synchronized with actual repository work. A phase may be marke
 | Phase | Status | Build and Test Evidence | User Approval | Commit |
 | --- | --- | --- | --- | --- |
 | 1. Foundations | Complete | Restore succeeded; full solution build: 0 warnings/errors; root test: 10 passed, 0 failed, 0 skipped | Approved | `208bf68` |
-| 2. Host and capture | Complete | Restore succeeded; full build 0 warnings/errors; root test 21 passed, 0 failed, 0 skipped, including real HDR DXGI capture | Approved | This commit |
-| 3. Fixture tooling | Not started | Not run | Pending | Pending |
+| 2. Host and capture | Complete | Restore succeeded; full build 0 warnings/errors; root test 21 passed, 0 failed, 0 skipped, including real HDR DXGI capture | Approved | `a26fe0b` |
+| 3. Fixture tooling | Complete | Restore succeeded; full build 0 warnings/errors; 32 unit + 2 host contract tests passed; real DXGI/OCR run blocked by missing local OCR settings and live-desktop authorization | Approved | This commit |
 | 4. Fixture approval gate | Not started | Real draft not generated | Pending | Pending |
 | 5. OCR checkpoint tests | Not started | Not run | Pending | Pending |
 | 6. Continuous playback | Not started | Not run | Pending | Pending |
@@ -635,7 +651,7 @@ The following questions were resolved during design review.
     Foundations first, then host/capture, fixture tooling, an explicit user-reviewed real-fixture generation gate, OCR checkpoint tests, continuous smoke testing, and finally unit tests and documentation.
 
 90. **What gate applies between implementation phases?**
-    After each phase, build the complete solution and run all applicable tests, fix failures, synchronize this plan with actual progress, and ask the user whether they are happy with the changes and want to commit. Do not proceed to the next phase without user approval.
+    After each phase, build the complete solution and run all applicable tests, fix failures, synchronize this plan with actual progress, update `README.md` for user-facing workflow changes, and only then ask the user whether they are happy with the changes and want to commit. Do not proceed to the next phase without user approval.
 
 91. **Should host control use process stdin/stdout or gRPC?**
     Use gRPC through Cysharp MagicOnion. Bind the host service to loopback only, share service contracts in C#, propagate deadlines and cancellation through RPC calls, and keep process output exclusively for diagnostics.
