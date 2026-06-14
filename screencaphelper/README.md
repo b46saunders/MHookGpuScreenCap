@@ -4,9 +4,9 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phases 1 and 2 are complete and approved. The application does not implement a window or capture workflow yet.
+Phases 1 through 3 are complete and approved. The application does not implement a window or capture workflow yet.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 25 passed, 0 failed, and 0 skipped.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 30 passed, 0 failed, and 0 skipped.
 
 ## Implemented Domain Contracts
 
@@ -16,6 +16,13 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - DPI conversion handles horizontal and vertical scale factors independently.
 - Selection JSON is serialized as lowercase compact text in `x`, `y`, `width`, `height` order with no trailing newline.
 - Clipboard retry behavior is deterministic and testable through injected write and delay operations. Real clipboard access is deferred to Phase 7.
+
+## Monitor Discovery
+
+- The process declares Per-Monitor DPI Aware V2 through `app.manifest`.
+- `MonitorService` selects the monitor nearest the physical cursor position and returns its device name, virtual-desktop physical bounds, and X/Y DPI.
+- On the hardware checked during Phase 3, the service correctly distinguished a 150% primary display at `(0,0)` from a 100% non-primary display with a negative X origin.
+- Until the overlay and application lifecycle phases are implemented, startup performs a diagnostic monitor lookup, writes it to the attached debugger, and exits.
 
 ## Prerequisites
 

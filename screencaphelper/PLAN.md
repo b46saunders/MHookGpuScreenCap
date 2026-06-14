@@ -424,7 +424,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | ---: | --- | --- | --- |
 | 1. Scaffold isolated solution | Complete | Passed: restore; Debug/Release build and test | Approved 2026-06-14 |
 | 2. Deterministic domain logic | Complete | Passed: 25 Debug/Release tests | Approved 2026-06-14 |
-| 3. Native monitor and DPI interop | Not started | Not run | Pending |
+| 3. Native monitor and DPI interop | Complete | Passed: 30 tests; two-monitor manual probe | Approved 2026-06-14 |
 | 4. Best-effort logging | Not started | Not run | Pending |
 | 5. Overlay window | Not started | Not run | Pending |
 | 6. Input and cancellation state machine | Not started | Not run | Pending |
@@ -582,6 +582,38 @@ Verification gate:
 - The app can log the pointer monitor's physical bounds and DPI accurately.
 - Manual inspection confirms correct values on the primary monitor and at least one non-primary or scaled monitor when available.
 - Run all available automated tests, record manual hardware evidence, update documentation and phase notes, and stop for user approval before Phase 4.
+
+#### Phase 3 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added `app.manifest` with Per-Monitor DPI Aware V2 declarations and connected it through `ScreenCapHelper.csproj`.
+- Added centralized native declarations for `GetCursorPos`, `MonitorFromPoint`, `GetMonitorInfo`, and `GetDpiForMonitor`, plus their Win32 structures and constants.
+- Added `MonitorService` and immutable `MonitorSnapshot` to expose the pointer monitor's device name, virtual-desktop physical bounds, and independent X/Y DPI values.
+- Added an internal native API boundary so monitor-result mapping and native failure handling can be tested without invoking Win32 in the unit suite.
+- Added a temporary startup diagnostic in `App` that resolves the pointer monitor, writes its identity/bounds/DPI through `Debug.WriteLine`, and shuts down. Production logging, dialogs, exit-code orchestration, and overlay creation remain deferred to later phases.
+- Added five unit tests covering monitor snapshot mapping, negative virtual origins, and cursor, handle, monitor-info, and DPI failure paths.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed; both projects were up to date.
+- Debug build: passed with 0 warnings and 0 errors.
+- Release build: passed with 0 warnings and 0 errors.
+- Debug tests: 30 passed, 0 failed, 0 skipped.
+- Release tests: 30 passed, 0 failed, 0 skipped.
+- A temporary console probe under `C:\tmp` called the real `MonitorService`. The primary pointer monitor reported `\\.\DISPLAY1`, physical bounds `(0,0,3840,2160)`, and DPI `(144,144)`.
+- The same probe briefly moved the pointer to the available left-side non-primary monitor and restored it in a `finally` block. It reported `\\.\DISPLAY2`, physical bounds `(-2560,0,2560,1440)`, and DPI `(96,96)`, confirming negative-origin and mixed-DPI behavior on the available hardware.
+- The Release `ScreenCapHelper.exe` was launched directly; startup monitor discovery completed and the placeholder process exited with code `0`.
+- Overlay placement and HWND-specific DPI behavior remain Phase 5 work because Phase 3 intentionally creates no window.
+- User approved Phase 3 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 4: Implement Best-Effort Logging
 
