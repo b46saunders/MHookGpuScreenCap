@@ -32,7 +32,7 @@ The utility is launch-and-exit. A Windows shortcut or other external launcher ca
 - ARM64 or x86 publishing.
 - An explicit minimum Windows-version check.
 - Integration with `MHookGpuScreenCap.sln` or its projects.
-- Automated end-to-end desktop input tests.
+- Automated desktop input tests are deferred to Phase 11 and require a dedicated interactive Windows CI runner. They remain excluded from the fast unit-test project.
 
 ## Repository Layout
 
@@ -147,13 +147,13 @@ This section records the complete planning interview. Answers are normalized for
     **Answer:** Yes.
 
 28. **Is a two-file deployment containing `ScreenCapHelper.exe` and `appsettings.json` acceptable?**
-    **Answer:** Yes.
+   **Answer:** Yes as the intended managed application layout. Phase 9 validation established that .NET 9 WPF also requires five native support DLLs beside those files.
 
 29. **Should failure to write logs beside the executable be nonfatal?**
     **Answer:** Yes.
 
 30. **Should deterministic logic receive unit tests while desktop interaction remains a manual smoke test?**
-    **Answer:** Yes.
+   **Answer:** Initially yes. Phase 10 validation demonstrated enough repeatable desktop behavior to justify a separate C# desktop-integration suite in Phase 11; genuinely visual and unavailable-hardware checks remain manual.
 
 31. **Should the isolated solution contain `ScreenCapHelper` and `ScreenCapHelper.Tests`?**
     **Answer:** Yes.
@@ -360,7 +360,7 @@ Automated unit tests must cover:
 - Clipboard retry policy: immediate success, transient failures followed by success, and exhausted retries.
 - Log rotation archive naming and collision suffix behavior without requiring writes beside the test executable.
 
-Do not automate actual global mouse input, focus stealing, or the Windows clipboard in the unit suite.
+Do not automate actual global mouse input, focus stealing, or the Windows clipboard in the fast `ScreenCapHelper.Tests` unit project. Phase 11 places those process-level checks in the separate, serialized `ScreenCapHelper.DesktopTests` project described in `DESKTOP-INTEGRATION-TEST-PLAN.md`.
 
 Manual smoke-test checklist:
 
@@ -431,7 +431,8 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 7. Clipboard output | Complete | Passed: 58 tests; clipboard success, retry, exhaustion, and cancellation smoke checks | Approved 2026-06-14 |
 | 8. Application lifecycle and exit codes | Complete | Passed: 61 tests; all exit codes and lifecycle smoke checks | Approved 2026-06-14 |
 | 9. Publish and Git hygiene | Complete | Passed: Debug/Release builds and 61 tests; guarded win-x64 self-contained publish and cancellation smoke | Approved 2026-06-14 |
-| 10. Documentation and final validation | Not started | Not run | Pending |
+| 10. Documentation and final validation | Complete | Passed: Release build, 61 tests, publish, two-monitor desktop checks, artifact and scope review | Approved 2026-06-14 |
+| 11. Automated desktop integration tests | Not started | Not run; specification in `DESKTOP-INTEGRATION-TEST-PLAN.md` | Pending |
 
 Allowed status values are `Not started`, `In progress`, `Blocked`, `Awaiting approval`, and `Complete`.
 
@@ -976,6 +977,50 @@ Completion gate:
 - Any untestable hardware-specific case is explicitly recorded in `README.md` as a residual verification item rather than silently assumed.
 - Update final implementation notes and the progress tracker, present complete verification results, and ask whether the user wants the completed tool committed.
 
+#### Phase 10 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Completed `README.md` with purpose and exact JSON, build/test/publish commands, external Windows shortcut-key setup, exit codes, logging behavior, deployment requirements, known constraints, the manual smoke checklist, final evidence, and explicit hardware-specific residual verification.
+- Final published-app validation exposed that `Serilog.Settings.Configuration` assembly auto-discovery did not create a file sink from the bundled single-file executable. Added explicit sink and enricher assembly names under `Serilog:Using` in `appsettings.json`; this keeps logging best-effort while making the configured published file sink deterministic.
+- Corrected the deployment description to retain the .NET 9 WPF reality: managed application content is single-file, while five required native support DLLs remain beside `ScreenCapHelper.exe` and `appsettings.json`.
+
+Verification performed on 2026-06-14:
+
+- From `screencaphelper`: `dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config`; `dotnet build ScreenCapHelper.sln --no-restore --configuration Release`; `dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release`. The final Release build completed with 0 warnings and 0 errors; 61 tests passed, 0 failed, and 0 skipped.
+- From `C:\tmp`: `powershell -NoProfile -ExecutionPolicy Bypass -File <absolute-path-to-screencaphelper>\publish.ps1`. The script restored, rebuilt with 0 warnings/errors, reran all 61 tests successfully, and published `win-x64` self-contained single-file managed application content.
+- Final deployable inventory was `appsettings.json` (588 bytes), `D3DCompiler_47_cor3.dll` (4,741,488), `PenImc_cor3.dll` (157,992), `PresentationNative_cor3.dll` (1,235,240), `ScreenCapHelper.exe` (126,745,374), `vcruntime140_cor3.dll` (124,544), and `wpfgfx_cor3.dll` (1,955,624). The configuration SHA-256 was `764986E8DADDF2219FBDEC79561B3ADB98DEBE1EA9B8F27A7836A1C3076DF5B4`; the executable SHA-256 was `15AEF38088932149BF46F296955732B7693D3F606D3EA5C743274D340878FFE7`.
+- Published desktop probes ran on `\\.\DISPLAY1` at physical bounds `(0,0,3840,2160)` and DPI `(144,144)`, and `\\.\DISPLAY2` at `(-2560,0,2560,1440)` and DPI `(96,96)`. Exact selections on both monitors copied expected monitor-local JSON and exited `0`; all four drag directions normalized correctly; a Per-Monitor V2 probe produced an exact `1 x 1` rectangle.
+- `Esc`, right-click, zero-area release, and `Alt+Tab` preserved seeded clipboard text and exited `1`. A concurrent launch exited `2` without a second overlay. All probe processes terminated, and only the WPF top-level window class was observed, with no console window.
+- Two post-fix graceful launches created `log-latest.txt`, rotated it to `log-latest.20260614-184940.old`, and flushed shutdown records. Later success logs recorded both monitor identities, physical bounds, DPI, selections, clipboard attempts, and exit code `0`.
+- Controlled Phase 8 checks remain the evidence for clipboard retry exhaustion, one-dialog failure handling, unwritable-log operation, and failure exit code `3`; the final configuration-only logging fix did not alter those lifecycle paths. Final hardware did not provide 125% scaling or monitors positioned right, above, or below the primary, so those overlay-alignment and edge-placement checks are explicit residual items in `README.md`.
+- `git diff --check` passed for the ScreenCapHelper scope. `MHookGpuScreenCap.sln` was unchanged, the isolated projects reference only each other, generated publish/log files remained ignored, and the pre-existing unrelated root changes were not edited or staged.
+- User approved Phase 10 and the Phase 11 desktop-integration test plan and requested their commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
+
+### Phase 11: Add Automated Desktop Integration Tests
+
+Implement the C# desktop-integration suite specified in [`DESKTOP-INTEGRATION-TEST-PLAN.md`](DESKTOP-INTEGRATION-TEST-PLAN.md). The suite must convert the highest-value Phase 6 through Phase 10 PowerShell desktop probes into repeatable xUnit tests without adding publishing tests.
+
+Required scope:
+
+- Add `ScreenCapHelper.DesktopTests` to the isolated solution as a separate Windows-only, non-parallel xUnit project.
+- Launch the normal Release build output as an external process and drive real Win32 keyboard/mouse input through a reusable C# harness.
+- Cover exact successful selections in all directions, `1 x 1`, monitor-edge clamping, monitor-local coordinates, clipboard preservation on cancellation, ignored inputs, exit codes `0` through `3`, single-instance rejection/reacquisition, transient and exhausted clipboard contention, startup failure reporting, log creation/rotation/flushing, no-console behavior, and process/overlay cleanup.
+- Run capability-based monitor and DPI cases against every configuration available on the test runner, with explicit skips for unavailable optional topologies/scales.
+- Add a dedicated interactive Windows CI job and retain the existing deterministic unit project as the fast, headless suite.
+- Keep publishing entirely out of the desktop test project: do not invoke `publish.ps1`, inspect `publish`, or test deployment artifacts.
+
+Implementation constraints and prior PowerShell examples are recorded in `DESKTOP-INTEGRATION-TEST-PLAN.md`. In particular, the C# harness must use Per-Monitor V2 awareness and `SendInput`; Phase 10 proved that a DPI-virtualized controller computes incorrect physical expectations and that posted key messages do not exercise WPF's normal input path.
+
+Verification gate:
+
+- Release build and all existing unit tests pass with 0 warnings and 0 errors.
+- The new desktop project passes every baseline scenario on an unlocked interactive Windows desktop.
+- A second run passes without leaked processes, overlays, mutex ownership, clipboard locks, modified cursor state, or stale suite-owned permissions.
+- CI records explicit results/skips for monitor topology and DPI capabilities.
+- The manual checklist is updated to retain only subjective visual checks and hardware configurations absent from CI.
+- Update implementation notes and documentation, present exact unit/desktop test totals, and stop for user approval before committing.
+
 ## Publish Workflow
 
 Add `publish.ps1` that:
@@ -984,12 +1029,14 @@ Add `publish.ps1` that:
 2. Runs the unit tests in Release configuration.
 3. Publishes `ScreenCapHelper` for `win-x64` as self-contained and single-file.
 4. Clears and recreates `screencaphelper/publish` only after resolving and verifying that the target is the expected directory.
-5. Places these deployable files in `publish`:
+5. Places and verifies these required application files in `publish`:
 
    ```text
    ScreenCapHelper.exe
    appsettings.json
    ```
+
+   The selected .NET 9 WPF runtime may also emit native support DLLs beside the single-file managed application bundle; those files are part of the deployment and must remain with the executable.
 
 6. Fails on restore, test, or publish errors.
 
@@ -1008,7 +1055,7 @@ Framework-dependent and ARM64 artifacts are not required.
 - Ignore `screencaphelper/publish/`.
 - Ignore `log-latest.txt` and rotated `log-latest.*.old` files. The repository already ignores `*.log`, but these files use `.txt` and `.old` extensions and need explicit rules.
 - Do not commit build output, test results, generated executables, or local IDE state.
-- Commit `appsettings.json` because it is part of the two-file deployment contract.
+- Commit `appsettings.json` because it is part of the deployment contract.
 
 ## Acceptance Criteria
 
@@ -1024,4 +1071,4 @@ The implementation is complete when:
 8. Clipboard and unexpected failures are logged, reported once, and exit with code `3`.
 9. Logging follows the repository pattern, writes beside the executable when possible, rotates previous logs, and never prevents capture.
 10. Unit tests pass and the manual smoke-test checklist has been completed on Windows.
-11. `publish.ps1` produces the agreed two-file, self-contained `win-x64` deployment in `screencaphelper/publish`.
+11. `publish.ps1` produces a self-contained `win-x64` deployment in `screencaphelper/publish` containing `ScreenCapHelper.exe`, `appsettings.json`, and the native WPF support DLLs required by the selected .NET servicing version.
