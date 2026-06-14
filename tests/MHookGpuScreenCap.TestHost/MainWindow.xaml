@@ -1,12 +1,20 @@
 ﻿<Window x:Class="MHookGpuScreenCap.TestHost.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:MHookGpuScreenCap.TestHost"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
-
+        Title="MHook Test Playback Host"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Background="Black"
+        SizeToContent="Manual"
+        Cursor="None">
+    <Grid Background="Black">
+        <MediaElement x:Name="Video"
+                      LoadedBehavior="Manual"
+                      UnloadedBehavior="Manual"
+                      Stretch="None"
+                      ScrubbingEnabled="True"
+                      IsMuted="True" />
     </Grid>
 </Window>

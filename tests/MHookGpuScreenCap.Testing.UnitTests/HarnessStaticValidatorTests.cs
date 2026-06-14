@@ -50,8 +50,18 @@ public sealed class HarnessStaticValidatorTests
 
         var result = HarnessStaticValidator.ValidateDesktop(snapshot, new PixelRegion { Left = 90, Top = 90, Width = 20, Height = 20 });
 
-        Assert.Equal(5, result.Errors.Count);
+        Assert.Equal(4, result.Errors.Count);
         Assert.Contains(result.Errors, error => error.Contains("Windows", StringComparison.Ordinal));
         Assert.Contains(result.Errors, error => error.Contains("fit entirely", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ValidateDesktop_AllowsHdrOutput()
+    {
+        var snapshot = new DesktopPrerequisiteSnapshot(true, true, true, false, new PixelRegion { Width = 1920, Height = 1080 });
+
+        var result = HarnessStaticValidator.ValidateDesktop(snapshot, new PixelRegion { Width = 1574, Height = 866 });
+
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Errors));
     }
 }

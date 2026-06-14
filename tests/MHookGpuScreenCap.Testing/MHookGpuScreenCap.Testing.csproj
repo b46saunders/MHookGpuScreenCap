@@ -9,12 +9,15 @@
 
   <ItemGroup>
     <PackageReference Include="MagicOnion.Client" Version="7.10.1" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.57.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="9.0.10" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.10" />
+    <PackageReference Include="Vortice.DXGI" Version="3.6.2" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MHookGpuScreenCap.Contracts\MHookGpuScreenCap.Contracts.csproj" />
+    <ProjectReference Include="..\..\MHookGpuScreenCap.csproj" />
   </ItemGroup>
 
 </Project>

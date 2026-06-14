@@ -77,7 +77,7 @@ Validate all static prerequisites before opening the playback window, aggregatin
 - Unique checkpoint and region IDs.
 - Rectangle bounds and first-output fit.
 - Timeout and threshold ranges.
-- Windows, interactive desktop, GPU/DXGI, and SDR requirements.
+- Windows, interactive desktop, and GPU/DXGI requirements. Detect and record the selected output color space without rejecting HDR.
 
 Model and dictionary SHA-256 hashes are recorded for diagnostics but are not asserted.
 
@@ -196,7 +196,7 @@ Detailed correctness belongs to checkpoint tests; the smoke test checks ordering
 - Require an interactive, unlocked Windows desktop and an unobstructed configured region.
 - Use the existing first-hardware-adapter, first-output capture behavior.
 - Validate that the playback rectangle lies entirely within that selected output.
-- Require SDR initially; fail clearly when HDR is enabled.
+- Permit SDR and HDR outputs. Record the detected color space for diagnostics; OCR consumes grayscale input, and capture/reference behavior is validated on the active desktop configuration.
 - Do not alter display resolution, scaling, power settings, or taskbar settings.
 - Permit arbitrary display resolution and DPI scaling if native content fits.
 - Use physical pixel coordinates and enforce a single captured output.
@@ -266,7 +266,7 @@ Record:
 - OCR duration.
 - Windows and .NET versions.
 - GPU adapter/output and display bounds.
-- DPI/scaling and SDR status.
+- DPI/scaling and display color-space status.
 - Video dimensions.
 - OCR asset filenames and hashes.
 - Relevant assembly versions.
@@ -337,14 +337,24 @@ The implementation phases are:
 - Production APIs are unchanged. The production project excludes the new `tests` tree from its default recursive compile items.
 - Verification on June 14, 2026: `dotnet restore MHookGpuScreenCap.sln --configfile NuGet.Config` succeeded; `dotnet build MHookGpuScreenCap.sln --no-restore --configuration Debug` succeeded with 0 warnings and 0 errors; root-level `dotnet test --no-restore --no-build --configuration Debug` passed 10 tests (8 unit, 2 integration scaffold), with 0 failed and 0 skipped.
 
+## Phase 2 Implementation Notes
+
+- Replaced the placeholder host window with a DPI-aware borderless black topmost WPF `MediaElement` surface. The host loads the sample video at native 1:1 size, positions it using requested physical pixels, mutes audio, hides the cursor, seeks by briefly rendering before pausing, raises the window, and reports its verified Win32 physical rectangle.
+- Added a Kestrel/MagicOnion server bound explicitly to HTTP/2 on `127.0.0.1` at the runner-provided port. The playback service implements load, seek, play, pause, state/readiness, and shutdown with RPC cancellation and structured playback errors.
+- Added a reusable client/process owner with unique loopback endpoint allocation, startup probing, per-call deadlines/cancellation, stdout/stderr diagnostics, stable host-log reporting/copying, graceful shutdown, and bounded process-tree termination fallback.
+- Added first-hardware-adapter/first-output inspection, interactive desktop and display color-space detection, physical coordinate translation, Z-order-aware top-level-window overlap detection, and test-side fresh/stable frame polling through the unchanged production `IFrameProvider` and `DxgiScreenCapture` APIs. HDR and SDR are both accepted; color space remains diagnostic metadata.
+- Added serialized desktop tests for explicit prerequisites, the complete playback-host contract, exact native `1574x866` positioning at `(0, 0)`, loopback binding, stable log creation, structured errors, and the intended DXGI crop path. Added fast tests for coordinates, frame polling/comparison, client cancellation, missing executables, and startup process exits.
+- No OCR initialization, OCR assertions, fixture manifest, reference image generation, or Phase 3 behavior was added. Production capture and OCR APIs remain unchanged.
+- Verification on June 14, 2026: `dotnet restore MHookGpuScreenCap.sln --configfile NuGet.Config` succeeded. `dotnet build MHookGpuScreenCap.sln --no-restore --configuration Debug` succeeded with 0 warnings and 0 errors. Root `dotnet test --no-restore --no-build --configuration Debug` passed all 21 tests: 18 unit tests and 3 serialized desktop integration tests, with 0 failed and 0 skipped. The real HDR desktop run loaded and controlled the native `1574x866` WPF video host, opened Desktop Duplication, captured the full reported video rectangle, and observed a subsequent varied live-playback frame through the unchanged production `DxgiScreenCapture` API.
+
 ## Progress Tracker
 
 Keep this section synchronized with actual repository work. A phase may be marked complete only after its build and applicable tests pass and the user approves it.
 
 | Phase | Status | Build and Test Evidence | User Approval | Commit |
 | --- | --- | --- | --- | --- |
-| 1. Foundations | Awaiting approval | Restore succeeded; full solution build: 0 warnings/errors; root test: 10 passed, 0 failed, 0 skipped | Pending | Pending |
-| 2. Host and capture | Not started | Not run | Pending | Pending |
+| 1. Foundations | Complete | Restore succeeded; full solution build: 0 warnings/errors; root test: 10 passed, 0 failed, 0 skipped | Approved | `208bf68` |
+| 2. Host and capture | Complete | Restore succeeded; full build 0 warnings/errors; root test 21 passed, 0 failed, 0 skipped, including real HDR DXGI capture | Approved | This commit |
 | 3. Fixture tooling | Not started | Not run | Pending | Pending |
 | 4. Fixture approval gate | Not started | Real draft not generated | Pending | Pending |
 | 5. OCR checkpoint tests | Not started | Not run | Pending | Pending |
@@ -502,7 +512,7 @@ The following questions were resolved during design review.
     Yes, using foreground, rectangle, and overlapping-window checks.
 
 49. **How is HDR handled?**
-    Require SDR for the initial suite.
+    Permit HDR and SDR. Record the selected output color space for diagnostics and validate capture/reference behavior through the same active desktop path used by OCR.
 
 50. **Should tests force a display resolution?**
     No. Validate only that native content fits.

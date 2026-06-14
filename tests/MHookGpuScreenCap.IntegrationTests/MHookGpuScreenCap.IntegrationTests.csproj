@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\MHookGpuScreenCap.csproj" Private="false" />
+    <ProjectReference Include="..\..\MHookGpuScreenCap.csproj" />
     <ProjectReference Include="..\MHookGpuScreenCap.Contracts\MHookGpuScreenCap.Contracts.csproj" />
     <ProjectReference Include="..\MHookGpuScreenCap.Testing\MHookGpuScreenCap.Testing.csproj" />
     <ProjectReference Include="..\MHookGpuScreenCap.TestHost\MHookGpuScreenCap.TestHost.csproj" ReferenceOutputAssembly="false" />

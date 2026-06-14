@@ -19,7 +19,6 @@ public static class HarnessStaticValidator
         if (!snapshot.IsWindows) errors.Add("Desktop integration tests require Windows.");
         if (!snapshot.IsInteractiveSession) errors.Add("An interactive, unlocked desktop session is required.");
         if (!snapshot.HasHardwareDxgiOutput) errors.Add("A hardware GPU with an available DXGI output is required.");
-        if (!snapshot.IsSdr) errors.Add("The selected display output must use SDR; HDR is not supported by the initial harness.");
         if (playbackRectangle.Width <= 0 || playbackRectangle.Height <= 0) errors.Add("The playback rectangle must have positive dimensions.");
         if (!Contains(snapshot.OutputBounds, playbackRectangle)) errors.Add("The native playback rectangle must fit entirely within the selected DXGI output.");
         return new ValidationResult(errors);
