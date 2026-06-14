@@ -428,7 +428,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 4. Best-effort logging | Complete | Passed: 34 tests; rotation and no-write probes | Approved 2026-06-14 |
 | 5. Overlay window | Complete | Passed: 36 tests; 100%/150% visual checks | Approved 2026-06-14 |
 | 6. Input and cancellation state machine | Complete | Passed: 53 tests; two-monitor input/cancellation smoke suite | Approved 2026-06-14 |
-| 7. Clipboard output | Not started | Not run | Pending |
+| 7. Clipboard output | Complete | Passed: 58 tests; clipboard success, retry, exhaustion, and cancellation smoke checks | Approved 2026-06-14 |
 | 8. Application lifecycle and exit codes | Not started | Not run | Pending |
 | 9. Publish and Git hygiene | Not started | Not run | Pending |
 | 10. Documentation and final validation | Not started | Not run | Pending |
@@ -805,6 +805,38 @@ Verification gate:
 - A simulated transient failure retries and succeeds.
 - An exhausted failure displays the JSON once and exits as a failure.
 - Run the complete solution test suite and clipboard manual checks, update documentation and phase notes, and stop for user approval before Phase 8.
+
+#### Phase 7 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added `ClipboardWriter` around WPF `Clipboard.SetText`. Every clipboard call is dispatched through the configured WPF dispatcher, including calls initiated from a non-dispatcher thread.
+- Reused `ClipboardRetryExecutor` with five attempts and 50 ms policy delays. Retry classification is limited to `ExternalException` instances carrying `CLIPBRD_E_CANT_OPEN` (`0x800401D0`); unrelated failures return immediately as structured failures.
+- Wired valid `SelectionCompleted` events through `SelectionJsonSerializer` and `ClipboardWriter`. Successful writes close and shut down without a notification. Cancellation handlers remain clipboard-free.
+- Added one exhausted-failure path that logs the exception and JSON, displays one concise dialog containing the JSON, preserves the previous clipboard, and exits with code `3`. Full lifecycle and all other exit-code orchestration remain Phase 8 work.
+- Added deterministic writer tests for exact dispatcher-thread text, transient retry success, exhausted retries, non-transient failure, and HRESULT classification.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed; both projects were up to date. Access to the user-level NuGet configuration required the same scoped permission used by prior phases.
+- Debug build: passed with 0 warnings and 0 errors.
+- Release build: passed with 0 warnings and 0 errors.
+- Debug tests: 58 passed, 0 failed, 0 skipped.
+- Release tests: 58 passed, 0 failed, 0 skipped.
+- On the 150% primary `\\.\DISPLAY1`, a representative physical selection produced exactly `{"x":300,"y":300,"width":450,"height":375}` with lowercase ordered properties, no whitespace, and no trailing newline. The process closed with no success notification.
+- Clipboard sentinels remained unchanged after both `Esc` and right-click cancellation.
+- A controlled 1.2-second clipboard lock produced two logged write attempts before success and copied the exact expected JSON after the lock cleared.
+- A controlled 8-second clipboard lock exhausted all five attempts. Exactly one error dialog contained `{"x":450,"y":450,"width":450,"height":375}`, the sentinel clipboard value remained unchanged, and the process exited with code `3` after dismissal.
+- Phase 8 remains unimplemented: cancellation still uses the pre-existing default process exit code, and mutex/global exception/idempotent lifecycle orchestration was not pulled forward.
+- User approved Phase 7 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 8: Wire Application Lifecycle and Exit Codes
 

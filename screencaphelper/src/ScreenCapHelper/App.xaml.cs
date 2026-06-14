@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
+using ScreenCapHelper.Clipboard;
+using ScreenCapHelper.Domain;
 using ScreenCapHelper.Logging;
 using ScreenCapHelper.Monitoring;
 using ScreenCapHelper.Selection;
@@ -38,16 +40,20 @@ public partial class App : Application
                 $"dpi=({monitor.DpiX},{monitor.DpiY})");
 
             SelectionWindow window = new(monitor);
-            window.SelectionCompleted += (_, args) =>
+            ClipboardWriter clipboardWriter = new(Dispatcher);
+            window.SelectionCompleted += async (_, args) =>
             {
-                Log.Information(
-                    "Selection completed at ({X},{Y}) with size ({Width},{Height})",
-                    args.Selection.X,
-                    args.Selection.Y,
-                    args.Selection.Width,
-                    args.Selection.Height);
-                window.Close();
-                Shutdown();
+                try
+                {
+                    await CompleteSelectionAsync(window, clipboardWriter, args.Selection);
+                }
+                catch (Exception exception)
+                {
+                    Log.Error(exception, "Unexpected selection completion failure");
+                    Environment.ExitCode = 3;
+                    window.Close();
+                    Shutdown(3);
+                }
             };
             window.SelectionCancelled += (_, args) =>
             {
@@ -64,6 +70,65 @@ public partial class App : Application
             Log.Error(exception, "ScreenCapHelper monitor discovery failed");
             Debug.WriteLine($"ScreenCapHelper monitor discovery failed: {exception}");
             Shutdown();
+        }
+    }
+
+    private async Task CompleteSelectionAsync(
+        SelectionWindow window,
+        ClipboardWriter clipboardWriter,
+        SelectionResult selection)
+    {
+        string json = SelectionJsonSerializer.Serialize(selection);
+        ClipboardRetryResult result;
+
+        try
+        {
+            Log.Information(
+                "Selection completed at ({X},{Y}) with size ({Width},{Height})",
+                selection.X,
+                selection.Y,
+                selection.Width,
+                selection.Height);
+
+            result = await clipboardWriter.WriteTextAsync(json);
+        }
+        catch (Exception exception)
+        {
+            result = new ClipboardRetryResult(false, 0, exception);
+        }
+
+        if (result.Succeeded)
+        {
+            Log.Information("Clipboard write succeeded after {Attempts} attempt(s)", result.Attempts);
+            window.Close();
+            Shutdown();
+            return;
+        }
+
+        Log.Error(
+            result.LastException,
+            "Clipboard write failed after {Attempts} attempt(s). JSON: {ClipboardJson}",
+            result.Attempts,
+            json);
+
+        try
+        {
+            MessageBox.Show(
+                window,
+                $"Could not copy the selection to the clipboard.\n\n{json}",
+                "ScreenCapHelper",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        catch (Exception exception)
+        {
+            Log.Error(exception, "Clipboard failure dialog could not be displayed");
+        }
+        finally
+        {
+            window.Close();
+            Environment.ExitCode = 3;
+            Shutdown(3);
         }
     }
 

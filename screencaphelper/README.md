@@ -1,12 +1,12 @@
 # ScreenCapHelper
 
-ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region and eventually copying monitor-local physical-pixel coordinates as compact JSON. Interactive selection is implemented; clipboard output remains a later phase.
+ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region and copying monitor-local physical-pixel coordinates as compact JSON.
 
 ## Current Status
 
-Phases 1 through 5 are complete and approved. Phase 6 implements input and cancellation and is awaiting approval.
+Phases 1 through 7 are complete and approved. Phase 8 application lifecycle work has not started.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 53 passed, 0 failed, and 0 skipped. A two-monitor native input smoke suite also passed at 150% and 100% DPI.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 58 passed, 0 failed, and 0 skipped. Clipboard success, cancellation preservation, real contention retry, and exhausted-failure smoke checks passed on the 150% primary display. The earlier two-monitor input suite remains valid at 150% and 100% DPI.
 
 ## Implemented Domain Contracts
 
@@ -15,7 +15,7 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - Every nonzero rectangle is accepted, including `1 x 1`; zero width or height is rejected.
 - DPI conversion handles horizontal and vertical scale factors independently.
 - Selection JSON is serialized as lowercase compact text in `x`, `y`, `width`, `height` order with no trailing newline.
-- Clipboard retry behavior is deterministic and testable through injected write and delay operations. Real clipboard access is deferred to Phase 7.
+- Clipboard writes run on the WPF STA dispatcher and retry only transient `CLIPBRD_E_CANT_OPEN` contention through the shared bounded retry policy.
 
 ## Monitor Discovery
 
@@ -42,7 +42,11 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - Left drag captures the mouse, updates the live selection, clamps logical endpoints to the active monitor, and accepts every nonzero rectangle including `1 x 1`.
 - `Esc`, right-click, zero-area release, `Alt+Tab`, focus loss, and unexpected capture loss cancel and close the overlay once.
 - Middle/extra mouse buttons and non-`Esc` keys are ignored. The cursor is never confined.
-- Completion currently logs the selected rectangle and exits without changing the clipboard. Phase 7 adds clipboard output.
+- Completion serializes the selection through `System.Text.Json`, copies it as plain text, and exits without a success notification.
+- The clipboard text is exactly `{"x":120,"y":80,"width":640,"height":480}` in lowercase property order, with no optional whitespace or trailing newline.
+- `Esc`, right-click, and every other cancellation path leave the previous clipboard unchanged.
+- If five clipboard attempts are exhausted, one error dialog includes the JSON that could not be copied, the previous clipboard is preserved, and the process exits with code `3`.
+- Full lifecycle exit-code handling, single-instance enforcement, and global exception orchestration remain Phase 8 work.
 
 ## Prerequisites
 
