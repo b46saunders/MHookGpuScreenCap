@@ -39,6 +39,24 @@ public sealed class SelectionWindowContractTests
         });
     }
 
+    [Theory]
+    [InlineData(100, 150)]
+    [InlineData(2558.5, 3838)]
+    [InlineData(2559, 3840)]
+    [InlineData(2559.3333333333335, 3840)]
+    [InlineData(3000, 3840)]
+    public void PhysicalAxisConversionSnapsFinalPixelToExclusiveEdge(double position, int expected)
+    {
+        DpiTransform transform = new(144, 144);
+
+        int actual = SelectionWindow.ToPhysicalAxis(
+            position,
+            3840,
+            transform.DipToPhysicalX);
+
+        Assert.Equal(expected, actual);
+    }
+
     private static SelectionWindow CreateWindow()
     {
         return new SelectionWindow(new MonitorSnapshot("TEST", new PhysicalBounds(0, 0, 1920, 1080), 96, 96));

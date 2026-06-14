@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Windows;
-using System.Windows.Threading;
-using ScreenCapHelper.Domain;
 using ScreenCapHelper.Logging;
 using ScreenCapHelper.Monitoring;
 using ScreenCapHelper.Selection;
@@ -40,23 +38,26 @@ public partial class App : Application
                 $"dpi=({monitor.DpiX},{monitor.DpiY})");
 
             SelectionWindow window = new(monitor);
-            SelectionResult preview = CreateDiagnosticPreview(monitor);
-            window.UpdateSelectionPreview(preview);
-            window.Show();
-            window.Activate();
-            window.Focus();
-
-            DispatcherTimer closeTimer = new(DispatcherPriority.ApplicationIdle)
+            window.SelectionCompleted += (_, args) =>
             {
-                Interval = TimeSpan.FromSeconds(2),
-            };
-            closeTimer.Tick += (_, _) =>
-            {
-                closeTimer.Stop();
+                Log.Information(
+                    "Selection completed at ({X},{Y}) with size ({Width},{Height})",
+                    args.Selection.X,
+                    args.Selection.Y,
+                    args.Selection.Width,
+                    args.Selection.Height);
                 window.Close();
                 Shutdown();
             };
-            closeTimer.Start();
+            window.SelectionCancelled += (_, args) =>
+            {
+                Log.Information("Selection cancelled: {Reason}", args.Reason);
+                window.Close();
+                Shutdown();
+            };
+            window.Show();
+            window.Activate();
+            window.Focus();
         }
         catch (Exception exception)
         {
@@ -79,16 +80,5 @@ public partial class App : Application
         }
 
         base.OnExit(e);
-    }
-
-    private static SelectionResult CreateDiagnosticPreview(MonitorSnapshot monitor)
-    {
-        int width = Math.Max(1, monitor.Bounds.Width / 2);
-        int height = Math.Max(1, monitor.Bounds.Height / 2);
-        return new SelectionResult(
-            (monitor.Bounds.Width - width) / 2,
-            (monitor.Bounds.Height - height) / 2,
-            width,
-            height);
     }
 }

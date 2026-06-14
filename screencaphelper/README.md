@@ -1,12 +1,12 @@
 # ScreenCapHelper
 
-ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region and copying monitor-local physical-pixel coordinates as compact JSON. The capture workflow is planned but not implemented yet.
+ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region and eventually copying monitor-local physical-pixel coordinates as compact JSON. Interactive selection is implemented; clipboard output remains a later phase.
 
 ## Current Status
 
-Phases 1 through 5 are complete and approved. Mouse and keyboard selection behavior is not implemented yet.
+Phases 1 through 5 are complete and approved. Phase 6 implements input and cancellation and is awaiting approval.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 36 passed, 0 failed, and 0 skipped.
+Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 53 passed, 0 failed, and 0 skipped. A two-monitor native input smoke suite also passed at 150% and 100% DPI.
 
 ## Implemented Domain Contracts
 
@@ -22,7 +22,7 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - The process declares Per-Monitor DPI Aware V2 through `app.manifest`.
 - `MonitorService` selects the monitor nearest the physical cursor position and returns its device name, virtual-desktop physical bounds, and X/Y DPI.
 - On the hardware checked during Phase 3, the service correctly distinguished a 150% primary display at `(0,0)` from a 100% non-primary display with a negative X origin.
-- Until the overlay and application lifecycle phases are implemented, startup performs a diagnostic monitor lookup, writes it to the attached debugger, and exits.
+- Startup resolves the pointer monitor and opens the interactive overlay on that monitor.
 
 ## Logging
 
@@ -33,13 +33,16 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - File writes flush at one-second intervals and include machine name and thread ID enrichment.
 - Log creation, rotation, configuration, or shutdown failures are nonfatal. The application continues without a log and does not show a logging-error dialog.
 
-## Overlay Status
+## Selection Behavior
 
 - The topmost borderless overlay covers only the monitor under the pointer, including a monitor with a negative virtual-desktop origin.
 - Rendering uses monitor-local physical-pixel state converted through independent X/Y DPI values.
 - The selection interior remains clear over the live desktop; the surrounding monitor is dimmed by approximately 35% black.
 - The selection uses a bright cyan two-physical-pixel outside border and a compact `x`, `y`, `h`, `w` label that stays within the monitor.
-- Phase 5 startup shows a centered diagnostic preview for two seconds and exits. Real drag input and cancellation replace this temporary behavior in Phase 6.
+- Left drag captures the mouse, updates the live selection, clamps logical endpoints to the active monitor, and accepts every nonzero rectangle including `1 x 1`.
+- `Esc`, right-click, zero-area release, `Alt+Tab`, focus loss, and unexpected capture loss cancel and close the overlay once.
+- Middle/extra mouse buttons and non-`Esc` keys are ignored. The cursor is never confined.
+- Completion currently logs the selected rectangle and exits without changing the clipboard. Phase 7 adds clipboard output.
 
 ## Prerequisites
 

@@ -427,7 +427,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 3. Native monitor and DPI interop | Complete | Passed: 30 tests; two-monitor manual probe | Approved 2026-06-14 |
 | 4. Best-effort logging | Complete | Passed: 34 tests; rotation and no-write probes | Approved 2026-06-14 |
 | 5. Overlay window | Complete | Passed: 36 tests; 100%/150% visual checks | Approved 2026-06-14 |
-| 6. Input and cancellation state machine | Not started | Not run | Pending |
+| 6. Input and cancellation state machine | Complete | Passed: 53 tests; two-monitor input/cancellation smoke suite | Approved 2026-06-14 |
 | 7. Clipboard output | Not started | Not run | Pending |
 | 8. Application lifecycle and exit codes | Not started | Not run | Pending |
 | 9. Publish and Git hygiene | Not started | Not run | Pending |
@@ -751,6 +751,41 @@ Verification gate:
 - Dragging in all four directions yields matching preview values.
 - `Alt+Tab` cancels and leaves no hidden topmost window.
 - Run all available tests and the phase-specific manual checks, update documentation and phase notes, and stop for user approval before Phase 7.
+
+#### Phase 6 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added an explicit `Idle`, `Dragging`, and `Completed` interaction state machine. It owns drag start, preview normalization, endpoint clamping, zero-area detection, and exactly-once completion/cancellation decisions.
+- Connected left-button drag input, mouse capture, live preview updates, and left-button release to `SelectionWindow` without adding mouse-move logging.
+- Added cancellation for `Esc`, right-click, deactivation, keyboard focus loss, and unexpected mouse-capture loss. Expected capture release after completion or cancellation cannot produce a second terminal event.
+- Kept middle/extra mouse buttons and non-`Esc` keys inert, and continued to clamp only the logical endpoint without cursor confinement.
+- Replaced the Phase 5 two-second diagnostic preview with minimal Phase 6 app wiring that logs the result or cancellation reason, closes the overlay, and shuts down. Clipboard serialization and writes remain deferred to Phase 7.
+- Added exclusive-edge snapping for the monitor's final physical pixel. This permits half-open selections to end at `Right`/`Bottom` even when the monitor lies on the virtual desktop's outer edge and Windows cannot move the cursor beyond its final pixel.
+- Added state-machine tests for all drag directions, monitor-local output, clamping, `1 x 1`, zero-area cancellation, ignored pre-drag updates, terminal deduplication, and expected capture release. Added DPI-aware coordinate tests for final-pixel exclusive-edge snapping.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed; both projects were up to date. The first sandboxed attempt could not read the user-level NuGet configuration, and the same command passed after granting the required read permission.
+- Debug build: passed with 0 warnings and 0 errors.
+- Release build: passed with 0 warnings and 0 errors.
+- Debug tests: 53 passed, 0 failed, 0 skipped.
+- Release tests: 53 passed, 0 failed, 0 skipped.
+- A DPI-aware Win32 input probe exercised the real Release overlay on primary `\\.\DISPLAY1` at 150% and left-side `\\.\DISPLAY2` at 100% with a negative X origin.
+- All four drag directions produced the expected normalized physical results. `1 x 1`, all four primary-monitor edges, beyond-edge dragging, and a reverse drag on the negative-origin monitor also matched expected monitor-local values.
+- The first outer-right-edge probe exposed a `3839` endpoint because the cursor cannot move beyond the virtual desktop's final physical pixel. The exclusive-edge snap was added, covered by tests, rebuilt, and the right/bottom probes then reached `3840`/`2160` as required.
+- Zero-area release, `Esc`, right-click, `Alt+Tab`, programmatic focus transfer, and forced unexpected capture loss each closed the overlay once with the expected cancellation reason.
+- A non-`Esc` key, middle click, and X-button click left the overlay active and did not alter a subsequent valid selection.
+- Every probe process exited after its terminal event, confirming no hidden topmost overlay remained. Clipboard behavior was not exercised because Phase 6 intentionally performs no clipboard access.
+- User approved Phase 6 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 7: Implement Clipboard Output
 
