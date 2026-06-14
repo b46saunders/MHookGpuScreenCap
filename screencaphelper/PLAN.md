@@ -422,7 +422,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 
 | Phase | Status | Verification | User approval |
 | ---: | --- | --- | --- |
-| 1. Scaffold isolated solution | Not started | Not run | Pending |
+| 1. Scaffold isolated solution | Complete | Passed: restore; Debug/Release build and test | Approved 2026-06-14 |
 | 2. Deterministic domain logic | Not started | Not run | Pending |
 | 3. Native monitor and DPI interop | Not started | Not run | Pending |
 | 4. Best-effort logging | Not started | Not run | Pending |
@@ -475,6 +475,36 @@ Verification gate:
 - The isolated solution builds in Debug and Release.
 - A placeholder test runs successfully.
 - Update this document and `README.md`, present the phase results, and stop for user approval before Phase 2.
+
+#### Phase 1 Implementation Notes
+
+Implemented on 2026-06-14:
+
+- Added the independent `ScreenCapHelper.sln` containing only `src/ScreenCapHelper/ScreenCapHelper.csproj` and `tests/ScreenCapHelper.Tests/ScreenCapHelper.Tests.csproj`.
+- Added a minimal `net9.0-windows` WPF `WinExe` application with nullable reference types, implicit usings, and warnings as errors enabled. The placeholder application has no window or capture behavior; all functional behavior remains deferred to later phases.
+- Added an xUnit project targeting `net9.0-windows`, referencing the application project, and pinning `Microsoft.NET.Test.Sdk` `17.12.0`, `xunit` `2.9.3`, and `xunit.runner.visualstudio` `2.8.2` to match repository conventions.
+- Added one placeholder test proving that the test project is discovered and runnable.
+- Added `README.md` with prerequisites, isolation constraints, current status, and build/test commands.
+- Did not modify or integrate with `MHookGpuScreenCap.sln` or any existing project.
+
+Verification run from `screencaphelper` on 2026-06-14:
+
+```powershell
+dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+```
+
+- Restore: passed for both projects.
+- Debug build: passed with 0 warnings and 0 errors.
+- Release build: passed with 0 warnings and 0 errors.
+- Debug tests: 1 passed, 0 failed, 0 skipped.
+- Release tests: 1 passed, 0 failed, 0 skipped.
+- No manual UI checks apply because Phase 1 intentionally contains no user interface window or capture behavior.
+- The first sandboxed restore attempt could not read the user-level NuGet configuration. Re-running the identical command with approved access succeeded; this is an execution-environment permission constraint, not a project failure.
+- User approved Phase 1 and requested its commit on 2026-06-14. The resulting commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ### Phase 2: Implement Deterministic Domain Logic
 
