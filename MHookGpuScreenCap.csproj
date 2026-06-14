@@ -17,4 +17,11 @@
         <PackageReference Include="Serilog" Version="4.2.0" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Remove="tests\**\*.cs" />
+        <EmbeddedResource Remove="tests\**\*" />
+        <None Remove="tests\**\*" />
+        <Page Remove="tests\**\*.xaml" />
+    </ItemGroup>
+
 </Project>

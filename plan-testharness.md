@@ -324,13 +324,26 @@ The implementation phases are:
 6. **Continuous playback:** Implement the continuous-playback milestone smoke test.
 7. **Hardening:** Add comprehensive harness unit tests, retention cleanup, and final documentation.
 
+## Phase 1 Implementation Notes
+
+- Added `MHookGpuScreenCap.sln` with the production project, the six planned harness projects, and a dedicated `MHookGpuScreenCap.Contracts` assembly shared by the WPF host and client-side testing code.
+- Added `global.json` for the .NET 9 `9.0.3xx` feature band (`9.0.300` with `latestPatch`), resolving to installed SDK `9.0.315` during verification.
+- Pinned every new package reference explicitly. MagicOnion contracts/client/server use `7.10.1`; MessagePack uses `3.1.7`; configuration packages use `9.0.10`; host Serilog packages are pinned to their selected stable versions; xUnit uses `2.9.3` with runner `2.8.2` and test SDK `17.12.0`.
+- Added MessagePack-compatible unary playback service contracts for load, seek, play, pause, state/readiness, and shutdown operations with playback state, physical content rectangle, and structured errors.
+- Added strongly typed settings and schema-versioned fixture manifest models, ordered settings discovery, JSON binding, aggregate settings/manifest validation, and desktop prerequisite/output-fit validation.
+- Added root `appsettings.example.json`; only the root local `/appsettings.json` is ignored, allowing the host's committed Serilog `appsettings.json` to remain tracked.
+- Added WPF host logging bootstrap with executable-relative log location, collision-safe latest-log rotation, configuration path override, console/file sinks, enrichers, and graceful flushing. Playback and MagicOnion server lifecycle remain deferred to Phase 2.
+- The sample MP4 and complete WPF host output are copied by MSBuild into known integration-test output subdirectories. No approved manifest or reference PNG was invented.
+- Production APIs are unchanged. The production project excludes the new `tests` tree from its default recursive compile items.
+- Verification on June 14, 2026: `dotnet restore MHookGpuScreenCap.sln --configfile NuGet.Config` succeeded; `dotnet build MHookGpuScreenCap.sln --no-restore --configuration Debug` succeeded with 0 warnings and 0 errors; root-level `dotnet test --no-restore --no-build --configuration Debug` passed 10 tests (8 unit, 2 integration scaffold), with 0 failed and 0 skipped.
+
 ## Progress Tracker
 
 Keep this section synchronized with actual repository work. A phase may be marked complete only after its build and applicable tests pass and the user approves it.
 
 | Phase | Status | Build and Test Evidence | User Approval | Commit |
 | --- | --- | --- | --- | --- |
-| 1. Foundations | Not started | Not run | Pending | Pending |
+| 1. Foundations | Awaiting approval | Restore succeeded; full solution build: 0 warnings/errors; root test: 10 passed, 0 failed, 0 skipped | Pending | Pending |
 | 2. Host and capture | Not started | Not run | Pending | Pending |
 | 3. Fixture tooling | Not started | Not run | Pending | Pending |
 | 4. Fixture approval gate | Not started | Real draft not generated | Pending | Pending |
