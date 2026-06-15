@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "videoWidth": 1574,
+  "videoHeight": 866,
+  "videoDurationMilliseconds": 21667,
+  "checkpoints": [
+    {
+      "id": "initial-200-over-1999",
+      "timestampMilliseconds": 300,
+      "timingToleranceMilliseconds": 100,
+      "regions": [
+        { "id": "menu", "rectangle": { "left": 10, "top": 0, "width": 320, "height": 50 } },
+        { "id": "counter", "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 } }
+      ]
+    },
+    {
+      "id": "value-100-over-1999",
+      "timestampMilliseconds": 1000,
+      "timingToleranceMilliseconds": 30,
+      "regions": [
+        { "id": "counter", "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 } }
+      ]
+    },
+    {
+      "id": "typed-1",
+      "timestampMilliseconds": 6150,
+      "timingToleranceMilliseconds": 30,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.70
+        }
+      ]
+    },
+    {
+      "id": "typed-12",
+      "timestampMilliseconds": 6900,
+      "timingToleranceMilliseconds": 250,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.85
+        }
+      ]
+    },
+    {
+      "id": "typed-1231",
+      "timestampMilliseconds": 8500,
+      "timingToleranceMilliseconds": 500,
+      "regions": [
+        { "id": "counter", "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 } }
+      ]
+    },
+    {
+      "id": "typed-1235",
+      "timestampMilliseconds": 10430,
+      "timingToleranceMilliseconds": 100,
+      "regions": [
+        { "id": "counter", "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 } }
+      ]
+    },
+    {
+      "id": "typed-1236",
+      "timestampMilliseconds": 12000,
+      "timingToleranceMilliseconds": 500,
+      "regions": [
+        { "id": "counter", "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 } }
+      ]
+    },
+    {
+      "id": "typed-ab",
+      "timestampMilliseconds": 14900,
+      "timingToleranceMilliseconds": 50,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.85
+        }
+      ]
+    },
+    {
+      "id": "typed-abc",
+      "timestampMilliseconds": 15300,
+      "timingToleranceMilliseconds": 200,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.85
+        }
+      ]
+    },
+    {
+      "id": "deleted-to-10",
+      "timestampMilliseconds": 16800,
+      "timingToleranceMilliseconds": 100,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.85
+        }
+      ]
+    },
+    {
+      "id": "deleted-to-1",
+      "timestampMilliseconds": 17060,
+      "timingToleranceMilliseconds": 30,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.70
+        }
+      ]
+    },
+    {
+      "id": "deleted-to-empty",
+      "timestampMilliseconds": 17400,
+      "timingToleranceMilliseconds": 200,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.60
+        }
+      ]
+    },
+    {
+      "id": "typed-nu",
+      "timestampMilliseconds": 18000,
+      "timingToleranceMilliseconds": 300,
+      "regions": [
+        {
+          "id": "counter",
+          "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 },
+          "textSimilarity": 0.75
+        }
+      ]
+    },
+    {
+      "id": "typed-null",
+      "timestampMilliseconds": 19500,
+      "timingToleranceMilliseconds": 500,
+      "regions": [
+        { "id": "counter", "rectangle": { "left": 10, "top": 108, "width": 320, "height": 50 } }
+      ]
+    },
+    {
+      "id": "blank-center",
+      "timestampMilliseconds": 12000,
+      "timingToleranceMilliseconds": 500,
+      "regions": [
+        { "id": "blank", "rectangle": { "left": 600, "top": 400, "width": 320, "height": 50 } }
+      ]
+    }
+  ]
+}

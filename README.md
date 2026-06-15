@@ -123,51 +123,58 @@ $env:MHOOK_TEST_SETTINGS = 'C:\path\to\appsettings.json'
 
 The fixture tool also supports `--settings <path>`, which is the clearest option for manual runs.
 
+If the OCR provider's native TensorRT DLLs are stored in the repository `runtime-deps` directory, prepend that directory to `PATH` for the tool process:
+
+```powershell
+$env:PATH = (Resolve-Path .\runtime-deps).Path + ';' + $env:PATH
+```
+
+TensorRT may spend roughly a minute preparing the first inference for a new crop shape. Increase the ignored local `Timeouts.OcrMilliseconds` when authoring fixtures if the default timeout expires during this one-time preparation; keep committed defaults unchanged.
+
 ## Generation Spec
 
 `validate` and `generate` consume a separate generation spec containing manually chosen timestamps and line rectangles. Rectangles use native video-relative physical pixels; each region represents one OCR text line.
 
-Example `Fixtures\example-capture.generate.json`:
+The current Phase 4 authoring spec is `Fixtures\example-capture.generate.json`. It uses the real native `1574x866` video dimensions, an approximately 21-second duration, reviewed `320x50` line crops, and checkpoints for the stable visible text states plus a blank center crop.
 
-```json
-{
-  "schemaVersion": 1,
-  "videoWidth": 1574,
-  "videoHeight": 866,
-  "videoDurationMilliseconds": 10000,
-  "checkpoints": [
-    {
-      "id": "intro",
-      "timestampMilliseconds": 1500,
-      "timingToleranceMilliseconds": 500,
-      "regions": [
-        {
-          "id": "line-1",
-          "rectangle": {
-            "left": 100,
-            "top": 650,
-            "width": 900,
-            "height": 80
-          }
-        }
-      ]
-    }
-  ]
-}
+When reviewing the video manually, record every visible character transition to the nearest `100 ms` or better:
+
+```text
+00:06.100  100 / 1999 -> 100 / 1
+00:06.700  100 / 1    -> 100 / 12
 ```
 
-The timestamp, duration, and rectangle above are structural examples, not approved fixture values. Measure and review the real video before using them.
+These observations are used to place correctness checkpoints inside stable intervals, document editing transitions, and later verify ordered transitions at the configured `100 ms` continuous polling interval. A checkpoint should not accidentally land on a caret movement or partially typed value unless that transient state is itself an intentional test case.
+
+Current `validate` and `generate` runs are seek-based: they seek to each specified timestamp and perform one OCR attempt per region. They do not OCR the whole video every `100 ms`. The observed DXGI capture loop ran at roughly `22-24 Hz` (`42-45 ms` per captured frame); the `100 ms` value is the planned polling cadence for the later continuous-playback test.
+
+For exact transition discovery, the standalone `tools\MHookGpuScreenCap.FrameTransitions` console app can inspect every decoded frame using its real presentation timestamp:
+
+```powershell
+dotnet run --project tools\MHookGpuScreenCap.FrameTransitions -- `
+  --input .\example-capture.mp4 `
+  --crop 10,50,320,50 `
+  --pixel-threshold 8 `
+  --changed-ratio 0.0005 `
+  --mean-difference 0.03 `
+  --csv .\TestResults\FrameTransitions\counter.csv `
+  --export-dir .\TestResults\FrameTransitions\counter
+```
+
+This is an authoring aid only. It identifies candidate transition timestamps and exports review PNGs, but approved references must still come from the real WPF -> DXGI path. Its crop coordinates are direct decoded-video pixels and can differ from the playback/DXGI fixture coordinates. The tuned command above inspected all 650 frames and found 34 candidate transition windows. Those windows were reviewed to separate character edits from selection changes and caret blinking, then used to tighten the Phase 4 timestamps and tolerances.
+
+Direct decoding confirms a short `100 / 1234` state beginning near `9.900 s`. WPF `MediaElement` seeking did not render that state reliably: nearby seeks produced `123` or `1235`. It is therefore retained as exact transition evidence for the future continuous-playback test, but is not used as a seek-based checkpoint.
 
 ## Validate The Real Pipeline
 
 `validate` checks settings and the generation spec, inspects desktop prerequisites, initializes OCR, launches the WPF host, loads the video, and seeks/captures/OCRs the first checkpoint. It does not create or modify an expected manifest.
 
 ```powershell
-dotnet run --project tests\MHookGpuScreenCap.TestTools -- `
+dotnet run --no-restore --project tests\MHookGpuScreenCap.TestTools -- `
   validate `
   --settings .\appsettings.json `
   --spec .\Fixtures\example-capture.generate.json `
-  --output .\TestResults\DesktopIntegration\phase3-validate
+  --output .\TestResults\DesktopIntegration\phase4-tightened-validate
 ```
 
 The specified validation output directory must be empty or absent.
@@ -175,11 +182,11 @@ The specified validation output directory must be empty or absent.
 ## Generate A Full Draft Fixture
 
 ```powershell
-dotnet run --project tests\MHookGpuScreenCap.TestTools -- `
+dotnet run --no-restore --project tests\MHookGpuScreenCap.TestTools -- `
   generate `
   --settings .\appsettings.json `
   --spec .\Fixtures\example-capture.generate.json `
-  --output .\TestResults\DesktopIntegration\example-capture-draft
+  --output .\TestResults\DesktopIntegration\example-capture-tightened-final
 ```
 
 Full generation refuses to use a nonempty output directory. It never overwrites the approved fixture manifest.
@@ -187,7 +194,7 @@ Full generation refuses to use a nonempty output directory. It never overwrites 
 Generated files include:
 
 ```text
-TestResults/DesktopIntegration/example-capture-draft/
+TestResults/DesktopIntegration/example-capture-tightened-final/
   draft.expected.json
   tool.log
   <checkpoint>--<region>.png.diagnostic.json
@@ -208,18 +215,59 @@ TestResults/DesktopIntegration/<command>-<UTC timestamp>-<process id>/
 Use repeatable `--checkpoint` arguments with the same draft output directory:
 
 ```powershell
-dotnet run --project tests\MHookGpuScreenCap.TestTools -- `
+dotnet run --no-restore --project tests\MHookGpuScreenCap.TestTools -- `
   generate `
   --settings .\appsettings.json `
   --spec .\Fixtures\example-capture.generate.json `
-  --output .\TestResults\DesktopIntegration\example-capture-draft `
-  --checkpoint intro `
-  --checkpoint title
+  --output .\TestResults\DesktopIntegration\example-capture-tightened-final `
+  --checkpoint typed-12 `
+  --checkpoint deleted-to-empty
 ```
 
 Targeted generation replaces only the named entries in `draft.expected.json` and preserves unrelated draft checkpoints. It still refuses to write directly into the approved fixture directory.
 
 Review the draft JSON, OCR text, PNG crops, and diagnostics manually before promoting any files into `Fixtures`. Fixture promotion is intentionally not automated.
+
+## Phase 4 Approved Fixture
+
+The approved fixture lives under:
+
+```text
+Fixtures/example-capture.expected.json
+Fixtures/references/
+```
+
+The approval review verified all of the following against the visible video:
+
+- Exact transition timestamps and stable intervals for every typed or deleted character.
+- Checkpoint IDs, timestamps, and their state-specific timing tolerances.
+- Native-pixel rectangles contain exactly one intended line and exclude unrelated UI where possible.
+- Proposed expected text is manually corrected where OCR disagrees with the image.
+- Every PNG reference is tightly cropped, stable, and free of transition-frame artifacts.
+- Any per-region similarity override is justified by repeatable evidence rather than used to hide a bad crop.
+- The blank checkpoint is an approved documented exception: its reference crop is visibly empty, while this OCR model repeatedly returns low-confidence `EP` with mean character confidence `0.498`. The approved expected text remains empty.
+
+The current reviewed stable states are:
+
+| Checkpoint | Timestamp | Tolerance | Visible expectation |
+| --- | ---: | ---: | --- |
+| `initial-200-over-1999` | `300 ms` | `+-100 ms` | `File Edit View`; `200 / 1999` |
+| `value-100-over-1999` | `1,000 ms` | `+-30 ms` | `100 / 1999` |
+| `typed-1` | `6,150 ms` | `+-30 ms` | `100 / 1` |
+| `typed-12` | `6,900 ms` | `+-250 ms` | `100 / 12` |
+| `typed-1231` | `8,500 ms` | `+-500 ms` | `100 / 1231` |
+| `typed-1235` | `10,430 ms` | `+-100 ms` | `100 / 1235` |
+| `typed-1236` | `12,000 ms` | `+-500 ms` | `100 / 1236` |
+| `typed-ab` | `14,900 ms` | `+-50 ms` | `100 / AB` |
+| `typed-abc` | `15,300 ms` | `+-200 ms` | `100 / ABC` |
+| `deleted-to-10` | `16,800 ms` | `+-100 ms` | `10 / ABC` |
+| `deleted-to-1` | `17,060 ms` | `+-30 ms` | `1 / ABC` |
+| `deleted-to-empty` | `17,400 ms` | `+-200 ms` | `/ ABC` |
+| `typed-nu` | `18,000 ms` | `+-300 ms` | `NU / ABC` |
+| `typed-null` | `19,500 ms` | `+-500 ms` | `NULL / ABC` |
+| `blank-center` | `12,000 ms` | `+-500 ms` | visually blank; OCR currently proposes `EP` |
+
+The timestamps, rectangles, expected text, 16 reference PNGs, threshold overrides, `1234` transition-only exclusion, and blank-checkpoint exception were approved on June 15, 2026. Phase 4 is complete; the committed fixture is the source of truth for Phase 5 checkpoint tests.
 
 ## Tool Exit Codes
 
@@ -279,6 +327,7 @@ Implemented:
 - WPF playback-host contract tests.
 - Real DXGI capture-path test.
 - Fixture-tool validation, full draft generation, and targeted draft regeneration.
+- A real Phase 4 generation spec and reviewed candidate generated through WPF, MagicOnion, HDR DXGI capture, and TensorRT OCR.
 
 Not implemented yet:
 

@@ -19,9 +19,17 @@
 
     <ItemGroup>
         <Compile Remove="tests\**\*.cs" />
+        <Compile Remove="tools\**\*.cs" />
+        <Compile Remove="screencaphelper\**\*.cs" />
         <EmbeddedResource Remove="tests\**\*" />
+        <EmbeddedResource Remove="tools\**\*" />
+        <EmbeddedResource Remove="screencaphelper\**\*" />
         <None Remove="tests\**\*" />
+        <None Remove="tools\**\*" />
+        <None Remove="screencaphelper\**\*" />
         <Page Remove="tests\**\*.xaml" />
+        <Page Remove="tools\**\*.xaml" />
+        <Page Remove="screencaphelper\**\*.xaml" />
     </ItemGroup>
 
 </Project>

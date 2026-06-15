@@ -363,6 +363,18 @@ The implementation phases are:
 - Verification on June 14, 2026: final restore succeeded; full solution build succeeded with 0 warnings and 0 errors; all 32 fast harness unit tests passed; the two playback-host desktop contract tests passed; root testing excluding only `DxgiCaptureTests` passed 34 tests with 0 failed/skipped. Direct CLI help succeeded, missing-settings execution returned exit code 3, and aggregate invalid settings/spec execution returned exit code 4 with all static failures before output creation.
 - Real DXGI/OCR `validate` and `generate` were not run. The ignored repository-root `appsettings.json` is absent, so valid local `Ocr.ModelPath` and `Ocr.DictPath` values are unavailable. In addition, sandboxed Desktop Duplication returned `E_ACCESSDENIED`; an unsandboxed rerun was blocked pending explicit authorization because it can capture the live desktop. A real run therefore requires a local ignored `appsettings.json`, a manually authored `Fixtures/example-capture.generate.json`, and explicit authorization to capture the unobstructed interactive desktop.
 
+## Phase 4 Implementation Notes
+
+- Reviewed and classified all 34 frame-transition windows found across the video's 650 decoded frames. Exact PTS evidence was used to separate character edits from selection changes and caret blinking, and to tighten stable checkpoint placement and timing tolerances.
+- Tightened `Fixtures/example-capture.generate.json` for the native `1574x866`, approximately 21-second sample video to 15 seek-stable checkpoints and 16 reviewed reference regions. It now covers exact character-entry and deletion states from `100 / 1` through `NULL / ABC`, plus the menu and blank-center crops.
+- Direct decoding confirms a short `100 / 1234` state beginning near `9.900 s`, but WPF `MediaElement` seeks around that interval rendered `123` or `1235` rather than `1234`. The state is retained as transition evidence for continuous playback and intentionally excluded from the seek-based fixture.
+- Clean validation and full generation succeeded through WPF playback, MagicOnion, HDR DXGI Desktop Duplication, TensorRT OCR, and draft artifact creation on June 15, 2026. Native TensorRT dependencies were supplied process-locally from `runtime-deps`; the ignored local OCR timeout was raised to 120 seconds because first inference profile preparation took about 53 seconds.
+- The final reviewed draft is under `TestResults/DesktopIntegration/example-capture-tightened-final/`. All 16 PNGs were visually checked and OCR proposals were manually corrected to the visible text. Narrow transient states use evidence-based similarity overrides from `0.60` to `0.85`; stable states retain the default threshold.
+- The visually empty `blank-center/blank` crop produced the low-confidence false positive `EP` (mean character confidence `0.498`). The approved expected text is empty; this repeatable model behavior is documented as an explicit fixture exception.
+- Added the standalone dependency-free `.NET 9` `MHookGpuScreenCap.FrameTransitions` authoring utility. It uses `ffprobe` frame PTS metadata and `ffmpeg` cropped grayscale decoding, exports CSV/PNGs, and found 34 candidate transition windows across all 650 frames with the tuned sample-video settings. Direct-decoding output remains inspection-only and is not an approved fixture baseline.
+- Verification on June 15, 2026: the final spec/draft/reference consistency check passed for 15 checkpoints and 16 region groups; the complete solution built with 0 warnings and 0 errors; all 35 current tests passed (32 fast unit, 2 playback-host contract, and 1 real DXGI capture test). The clean real-pipeline validation and generation runs described above also passed.
+- User approval was received on June 15, 2026 for the timestamps, rectangles, expected text, 16 reference PNGs, similarity overrides, `1234` transition-only exclusion, and blank-checkpoint exception. The reviewed draft was promoted to `Fixtures/example-capture.expected.json` and `Fixtures/references/`. Phase 4 is complete; Phase 5 remains untouched.
+
 ## Progress Tracker
 
 Keep this section synchronized with actual repository work. A phase may be marked complete only after its build and applicable tests pass and the user approves it.
@@ -371,8 +383,8 @@ Keep this section synchronized with actual repository work. A phase may be marke
 | --- | --- | --- | --- | --- |
 | 1. Foundations | Complete | Restore succeeded; full solution build: 0 warnings/errors; root test: 10 passed, 0 failed, 0 skipped | Approved | `208bf68` |
 | 2. Host and capture | Complete | Restore succeeded; full build 0 warnings/errors; root test 21 passed, 0 failed, 0 skipped, including real HDR DXGI capture | Approved | `a26fe0b` |
-| 3. Fixture tooling | Complete | Restore succeeded; full build 0 warnings/errors; 32 unit + 2 host contract tests passed; real DXGI/OCR run blocked by missing local OCR settings and live-desktop authorization | Approved | This commit |
-| 4. Fixture approval gate | Not started | Real draft not generated | Pending | Pending |
+| 3. Fixture tooling | Complete | Restore succeeded; full build 0 warnings/errors; 32 unit + 2 host contract tests passed; real DXGI/OCR run blocked by missing local OCR settings and live-desktop authorization | Approved | `b809a07` |
+| 4. Fixture approval gate | Complete | Exact PTS review complete; approved 15-checkpoint/16-reference fixture validated and generated through real WPF/DXGI/TensorRT pipeline; build and applicable tests passed | Approved | This commit |
 | 5. OCR checkpoint tests | Not started | Not run | Pending | Pending |
 | 6. Continuous playback | Not started | Not run | Pending | Pending |
 | 7. Hardening | Not started | Not run | Pending | Pending |
