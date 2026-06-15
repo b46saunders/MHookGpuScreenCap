@@ -263,8 +263,8 @@ Do not describe planned work as completed work.
 | Phase | Status | Verification | User approval |
 | ---: | --- | --- | --- |
 | 1. Resident lifetime and reusable capture orchestration | Complete | Debug/Release unit: 70 passed | Approved 2026-06-15 |
-| 2. Hidden message window and global hotkey | Not started | Pending | Pending |
-| 3. Tray UI, icon, notifications, and Explorer recovery | Not started | Pending | Pending |
+| 2. Hidden message window and global hotkey | Complete | Debug/Release unit: 86 passed | Approved 2026-06-15 |
+| 3. Tray UI, icon, notifications, and Explorer recovery | In progress | Pending | Pending |
 | 4. Recoverable errors and final shutdown | Not started | Pending | Pending |
 | 5. Unit and desktop integration test conversion | Not started | Pending | Pending |
 | 6. Publishing, documentation, and final validation | Not started | Pending | Pending |
@@ -326,6 +326,21 @@ Phase gate:
 - Hotkey activation repeatedly starts capture from idle and never queues while busy.
 - Registration failure is represented as recoverable state even before tray presentation is completed.
 - Full Debug/Release unit suite passes with zero warnings/errors.
+
+Phase 2 implementation notes (2026-06-15):
+
+- Added a zero-size hidden top-level `HwndSource` control window with tool-window and no-activate extended styles. It has no visible/taskbar/`Alt+Tab` presence while remaining eligible for session and future shell broadcast messages such as Phase 3 `TaskbarCreated` recovery.
+- Added testable `RegisterHotKey`/`UnregisterHotKey` interop and `GlobalHotKeyService` for the exact fixed shortcut: `MOD_CONTROL | MOD_ALT | MOD_NOREPEAT` with `VK_P`. Registration ownership lasts until final process cleanup.
+- Added independent hotkey availability state. Initial registration failure leaves startup usable and idle, records the Win32 error, performs no polling or automatic retry, and supports one explicit retry API for the later tray command.
+- Added `NativeControlMessageController` handling for `WM_HOTKEY`, `WM_QUERYENDSESSION`, and `WM_ENDSESSION`. Hotkey identity, registration ownership, and idle availability are checked before dispatcher posting; `RequestCapture` rechecks the reusable coordinator on the dispatcher so simultaneous queued messages still admit exactly one session and never queue a replacement.
+- Removed the temporary Phase 1 startup-dispatched capture. Normal startup now creates no overlay and waits for a fresh post-registration hotkey message.
+- Added normal Windows session-ending handling with final exit code `0`. Final cleanup unregisters the hotkey and disposes the hidden window idempotently; unregister failure is logged and does not block shutdown.
+- Added focused unit coverage for exact constants/native arguments, recoverable registration failure, explicit retry, duplicate registration suppression, unregister/disposal idempotence, pre-registration/startup/busy message rejection, dispatcher serialization, duplicate-message admission, session-ending messages, and hidden-window shell styles/hook cleanup.
+- Updated `App.xaml.cs`, `NativeMethods.cs`, `README.md`, and historical `PLAN.md`; added four interop files, three lifecycle files, and three focused test files. No desktop-test files, root solution/project files, publishing files, or unrelated paths were changed.
+- Verification ran sequentially from `screencaphelper`: restore succeeded; Debug and Release solution builds each completed with 0 warnings and 0 errors; focused Debug and Release unit runs each passed 86, failed 0, skipped 0; `git diff --check` passed. The desktop suite was intentionally not run under the intermediate-phase policy.
+- Deliberately deferred Phase 3+ work: tray icon/UI/menu, tooltip and balloons, retry presentation, `TaskbarCreated` registration/recovery, broad recoverable error conversion, normal tray `Exit`, desktop-suite conversion, publishing, and final documentation.
+- Residual risk is real interactive Windows behavior for hotkey ownership/conflicts, shell visibility, shortcut-held-during-startup behavior, repeated native activation, and sign-out delivery. These paths are abstraction-tested but were not driven on an unlocked desktop in this session.
+- User approved Phase 2 on 2026-06-15. Implementation commit: `19e6e8f` (`Add ScreenCapHelper global hotkey control`).
 
 ## Phase 3: Tray UI, Icon, Notifications, And Explorer Recovery
 
