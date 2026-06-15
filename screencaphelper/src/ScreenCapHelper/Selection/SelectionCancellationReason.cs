@@ -9,4 +9,6 @@ public enum SelectionCancellationReason
     Deactivated,
     FocusLost,
     MouseCaptureLost,
+    AltF4,
+    UnexpectedClose,
 }

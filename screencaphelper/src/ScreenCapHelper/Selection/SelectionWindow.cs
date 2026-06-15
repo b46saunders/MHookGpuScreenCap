@@ -15,6 +15,7 @@ public sealed class SelectionWindow : Window
     private readonly MonitorSnapshot monitor;
     private readonly SelectionOverlay overlay;
     private readonly SelectionInteractionStateMachine interaction;
+    private bool sessionCleanupClose;
 
     public SelectionWindow(MonitorSnapshot monitor)
     {
@@ -44,6 +45,12 @@ public sealed class SelectionWindow : Window
     public void UpdateSelectionPreview(SelectionResult? selection)
     {
         overlay.UpdateSelection(selection);
+    }
+
+    internal void CloseForSessionCleanup()
+    {
+        sessionCleanupClose = true;
+        Close();
     }
 
     internal void RaiseSelectionCompleted(SelectionResult selection)
@@ -112,6 +119,33 @@ public sealed class SelectionWindow : Window
         {
             e.Handled = true;
             Cancel(SelectionCancellationReason.Escape);
+        }
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+
+        if (e.SystemKey == Key.F4 && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        {
+            e.Handled = true;
+            Cancel(SelectionCancellationReason.AltF4);
+        }
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (sessionCleanupClose)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        SelectionTermination? termination = interaction.Cancel(SelectionCancellationReason.UnexpectedClose);
+        if (termination is not null)
+        {
+            Dispatcher.BeginInvoke(() => Finish(termination));
         }
     }
 

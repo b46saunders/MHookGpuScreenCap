@@ -4,9 +4,13 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phases 1 through 10 are complete and approved. Phase 11 desktop-integration test automation is implemented and awaiting approval.
+The tray conversion described by `TRAY-APP-PLAN.md` is in Phase 1. The process now has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful or cancelled sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
 
-Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 61 passed, 0 failed, and 0 skipped. Runtime probes observed all four exit codes, exact clipboard output, silent success/cancellation, one-dialog failure handling, single-instance rejection, mutex reacquisition, and no console window. The earlier two-monitor input suite remains valid at 150% and 100% DPI.
+Phase 1 intentionally has no production hotkey or tray UI. A tightly constrained startup-dispatched request opens one overlay so the capture path remains manually exercisable. After that session completes, the process remains resident and idle with no invocation surface; Phase 2 removes this temporary path when the hidden native window and global hotkey are added.
+
+Verification on 2026-06-15 built Debug and Release with 0 warnings and 0 errors. The focused unit suite passed 70 tests in each configuration. The solution-level command also discovered the legacy desktop suite, but this restricted session denied `GetCursorPos` before application launch; both configurations therefore reported 54 desktop failures and 4 skips. Those one-shot desktop workflows remain scheduled for Phase 5 conversion and require an unlocked interactive desktop with exclusive input and clipboard control.
+
+Phase 1 verification on 2026-06-15 built Debug and Release with 0 warnings and 0 errors. The focused unit project passed 70 tests in each configuration. The required solution test commands also ran, but the unchanged desktop project could not initialize in the restricted agent session because global cursor access returned `Access is denied`; those one-shot desktop expectations are deferred to tray Phase 5.
 
 ## Implemented Domain Contracts
 
@@ -22,7 +26,7 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - The process declares Per-Monitor DPI Aware V2 through `app.manifest`.
 - `MonitorService` selects the monitor nearest the physical cursor position and returns its device name, virtual-desktop physical bounds, and X/Y DPI.
 - On the hardware checked during Phase 3, the service correctly distinguished a 150% primary display at `(0,0)` from a 100% non-primary display with a negative X origin.
-- Startup resolves the pointer monitor and opens the interactive overlay on that monitor.
+- Every accepted capture request resolves the current pointer monitor and creates a new interactive overlay on that monitor.
 
 ## Logging
 
@@ -40,29 +44,31 @@ Verification on 2026-06-14 passed in both Debug and Release: each build complete
 - The selection interior remains clear over the live desktop; the surrounding monitor is dimmed by approximately 35% black.
 - The selection uses a bright cyan two-physical-pixel outside border and a compact `x`, `y`, `h`, `w` label that stays within the monitor.
 - Left drag captures the mouse, updates the live selection, clamps logical endpoints to the active monitor, and accepts every nonzero rectangle including `1 x 1`.
-- `Esc`, right-click, zero-area release, `Alt+Tab`, focus loss, and unexpected capture loss cancel and close the overlay once.
+- `Esc`, right-click, zero-area release, `Alt+Tab`, focus loss, unexpected capture loss, `Alt+F4`, and unexpected overlay closure cancel and close the overlay once.
 - Middle/extra mouse buttons and non-`Esc` keys are ignored. The cursor is never confined.
-- Completion serializes the selection through `System.Text.Json`, copies it as plain text, and exits without a success notification.
+- Completion serializes the selection through `System.Text.Json`, copies it as plain text, closes the overlay, and returns the resident process to idle without a success notification.
 - The clipboard text is exactly `{"x":120,"y":80,"width":640,"height":480}` in lowercase property order, with no optional whitespace or trailing newline.
 - `Esc`, right-click, and every other cancellation path leave the previous clipboard unchanged.
-- If five clipboard attempts are exhausted, one error dialog includes the JSON that could not be copied, the previous clipboard is preserved, and the process exits with code `3`.
+- If five clipboard attempts are exhausted, one error dialog includes the JSON that could not be copied and the previous clipboard is preserved. Converting this legacy fatal path into a recoverable resident-session outcome is deliberately deferred to Phase 4.
 
 ## Application Lifecycle
 
-- A named per-session mutex prevents concurrent overlays. A second launch creates no window and exits immediately.
-- Dispatcher, unobserved-task, and process-level exceptions route through one first-result-wins termination path, preventing duplicate dialogs and exit-code races.
-- Graceful cleanup releases mouse capture, closes the overlay, flushes logging, releases the mutex, and shuts WPF down explicitly.
-- Monitor/startup, clipboard, and unexpected failures show one concise error dialog. Success, cancellation, and second-instance rejection show no notification.
+- A named per-session mutex remains owned for the resident process lifetime. A second launch creates no window and exits immediately.
+- The dispatcher-owned lifecycle distinguishes `Starting`, `Idle`, `Capturing`, `ReportingError`, and `Exiting`. Exactly one request is admitted from idle; requests while busy are discarded rather than queued.
+- Session cleanup releases mouse capture and closes the overlay before returning to idle. It does not flush logging, release the mutex, or call WPF `Shutdown`.
+- `ApplicationTerminationGate` remains first-result-wins and is reserved for final process termination. Capture success and ordinary cancellation do not select an exit code.
+- Dispatcher, unobserved-task, and process-level exceptions retain the final fatal termination path. Broader resident error-policy conversion is deferred to Phase 4.
 - Logging remains best-effort and never prevents capture or shutdown.
 
-Exit codes:
+Current final process exit codes:
 
 | Code | Meaning |
 | ---: | --- |
-| `0` | Selection copied successfully |
-| `1` | Cancellation, including a zero-area selection |
+| `0` | Normal final resident-process exit (production exit UI arrives in later phases) |
 | `2` | Another ScreenCapHelper instance is active |
-| `3` | Clipboard, startup/monitor, or unexpected failure |
+| `3` | Fatal startup, clipboard, or unexpected process failure pending Phase 4 policy conversion |
+
+Selection success and ordinary cancellation are session outcomes and do not terminate the owner process.
 
 ## Prerequisites
 
@@ -85,7 +91,9 @@ The helper solution is independent of `MHookGpuScreenCap.sln` and does not refer
 
 ## Desktop Integration Tests
 
-`ScreenCapHelper.DesktopTests` launches the normal Release build output and drives the real WPF process through Win32 input, window, monitor, clipboard, mutex, and dialog APIs. It does not invoke `publish.ps1` or inspect deployment output.
+`ScreenCapHelper.DesktopTests` still describes the completed one-shot baseline. Its process-exit expectations are intentionally deferred for conversion in tray Phase 5, and it is not Phase 1 acceptance evidence. It also requires an unlocked interactive desktop with exclusive global input access, which restricted agent sessions do not provide.
+
+The project launches the normal Release build output and drives the real WPF process through Win32 input, window, monitor, clipboard, mutex, and dialog APIs. It does not invoke `publish.ps1` or inspect deployment output.
 
 Run it only in an unlocked interactive Windows session with exclusive control of the pointer, focus, and clipboard:
 
@@ -113,41 +121,32 @@ The script restores through the repository `NuGet.Config`, builds and tests Rele
 
 The .NET 9 WPF publication currently contains the executable, `appsettings.json`, and five native WPF/runtime support DLLs. It contains no managed application DLL, `.deps.json`, or `.runtimeconfig.json`; supporting native files may vary with .NET servicing updates.
 
-## Assign a Windows Shortcut Key
+## Temporary Phase 1 Invocation
 
-ScreenCapHelper does not remain resident or register a global hotkey. Configure the key through a Windows shortcut:
-
-1. Publish the application and keep the entire `screencaphelper\publish` folder together.
-2. In File Explorer, right-click `ScreenCapHelper.exe`, select **Show more options**, then **Create shortcut**.
-3. Move the shortcut to a stable location, such as the Desktop or Start Menu Programs folder. Do not move only the executable away from `appsettings.json` and its native support DLLs.
-4. Right-click the shortcut, select **Properties**, and open the **Shortcut** tab.
-5. Select **Shortcut key**, press the desired key combination, then select **Apply**. Windows may expand a single letter or function key into a supported combination.
-6. Launch once from the shortcut and confirm the overlay appears on the monitor containing the pointer.
-
-The shortcut must remain in a Windows location that processes shortcut keys, normally the Desktop or Start Menu. Shortcut-key behavior can also be affected by Windows policy or another application already using the same combination.
+A normal launch currently queues exactly one capture request after startup. This is a temporary internal bridge only: it is not a compatibility mode, command-line contract, or final user interface. Phase 2 removes it when `Ctrl+Alt+P` and the hidden native control window provide repeatable production invocation.
 
 ## Known Constraints
 
-- A selection is restricted to the monitor containing the mouse pointer when the process starts. Cross-monitor rectangles are not supported.
+- A selection is restricted to the monitor containing the mouse pointer when that capture request starts. Cross-monitor rectangles are not supported.
 - Clipboard coordinates are local to that starting monitor, in physical pixels. They are not virtual-desktop coordinates, so `x` and `y` are never negative even when the monitor is left of or above the primary display.
 - The overlay shows the live desktop and does not freeze or capture image pixels.
-- The tool is launch-and-exit, has no tray process, and relies on an external Windows shortcut for a keyboard launcher.
+- The process is resident after its temporary initial capture, but Phase 1 has no hotkey, tray icon, menu, tooltip, notification, or normal user-facing exit command.
 - Publishing targets self-contained Windows x64 only. ARM64 and x86 packages are not produced.
 - The .NET single-file option bundles managed application content, but WPF requires native support DLLs beside `ScreenCapHelper.exe`; deploy the whole publish folder.
-- Focus loss, `Alt+Tab`, right-click, `Esc`, and zero-area selections cancel intentionally and preserve the clipboard.
+- Focus loss, `Alt+Tab`, `Alt+F4`, unexpected close, right-click, `Esc`, and zero-area selections cancel intentionally and preserve the clipboard.
 - Desktop-global behavior requires an unlocked interactive session and cannot run on a service-session or headless hosted runner.
 
 ## Manual Smoke-Test Checklist
 
-The automated desktop suite now covers objective process, input, clipboard, dialog, exit-code, mutex, monitor-coordinate, DPI, logging, and cleanup behavior. Retain only these manual checks:
+The existing desktop suite still encodes the superseded one-shot exit contract and is scheduled for conversion in tray Phase 5. During Phase 1, use only safe visual checks and terminate the resident process through controlled test cleanup:
 
 1. Confirm the dimming opacity, clear selection interior, cyan border thickness/placement, crosshair, and coordinate-label placement are visually acceptable.
-2. Confirm no perceptible console flash or success notification appears during normal human use.
+2. Confirm success or cancellation removes the overlay while the owner process remains alive and no success notification appears.
 3. Repeat visual alignment and edge-placement checks on 125% scaling and monitors positioned right of, above, or below the primary when those configurations become available.
 
-## Final Validation
+## Historical One-Shot Validation
 
-Final validation on 2026-06-14 passed Release build and all 61 unit tests with 0 warnings, 0 errors, 0 failures, and 0 skipped tests. `publish.ps1` also passed when invoked from `C:\tmp` and produced the executable, matching `appsettings.json`, and the five required native WPF support DLLs.
+The following evidence was recorded for the one-shot baseline on 2026-06-14. It remains useful for unchanged geometry, DPI, JSON, clipboard, visual, and mutex contracts, but its process-exit assertions are superseded by the resident Phase 1 lifecycle.
 
 Published desktop checks passed on the two attached displays:
 

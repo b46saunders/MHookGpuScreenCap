@@ -14,12 +14,11 @@ namespace ScreenCapHelper;
 public partial class App : Application
 {
     private const string InstanceMutexName = "Local\\ScreenCapHelper.SelectionOverlay";
-    private const int SuccessExitCode = 0;
-    private const int CancellationExitCode = 1;
     private const int SecondInstanceExitCode = 2;
     private const int FailureExitCode = 3;
 
     private readonly ApplicationTerminationGate terminationGate = new();
+    private CaptureSessionCoordinator? sessionCoordinator;
     private SingleInstanceMutex? instanceMutex;
     private SelectionWindow? selectionWindow;
     private bool exceptionHandlersInstalled;
@@ -37,6 +36,7 @@ public partial class App : Application
         }
 
         InstallExceptionHandlers();
+        sessionCoordinator = new CaptureSessionCoordinator(Dispatcher.VerifyAccess);
 
         try
         {
@@ -49,6 +49,29 @@ public partial class App : Application
                 return;
             }
 
+            sessionCoordinator.CompleteStartup();
+
+            // Phase 2 replaces this single startup request with the resident hotkey control surface.
+            Dispatcher.BeginInvoke(RequestCapture, DispatcherPriority.ApplicationIdle);
+        }
+        catch (Exception exception)
+        {
+            TryTerminateFailure(
+                "Could not start screen selection.",
+                exception,
+                "ScreenCapHelper startup failed");
+        }
+    }
+
+    private void RequestCapture()
+    {
+        if (sessionCoordinator?.TryBeginCapture() != true)
+        {
+            return;
+        }
+
+        try
+        {
             MonitorSnapshot monitor = new MonitorService().GetMonitorAtCursor();
             Log.Information(
                 "Pointer monitor {DeviceName} has physical bounds ({X},{Y},{Width},{Height}) and DPI ({DpiX},{DpiY})",
@@ -60,15 +83,9 @@ public partial class App : Application
                 monitor.DpiX,
                 monitor.DpiY);
 
-            ClipboardWriter clipboardWriter = new(Dispatcher);
             selectionWindow = new SelectionWindow(monitor);
-            selectionWindow.SelectionCompleted += async (_, args) =>
-                await HandleSelectionCompletedAsync(clipboardWriter, args.Selection);
-            selectionWindow.SelectionCancelled += (_, args) =>
-            {
-                Log.Information("Selection cancelled: {Reason}", args.Reason);
-                TryTerminate(CancellationExitCode);
-            };
+            selectionWindow.SelectionCompleted += HandleSelectionCompleted;
+            selectionWindow.SelectionCancelled += HandleSelectionCancelled;
             selectionWindow.Show();
             selectionWindow.Activate();
             selectionWindow.Focus();
@@ -78,30 +95,29 @@ public partial class App : Application
             TryTerminateFailure(
                 "Could not start screen selection.",
                 exception,
-                "ScreenCapHelper startup failed");
+                "ScreenCapHelper capture startup failed");
         }
     }
 
-    private async Task HandleSelectionCompletedAsync(
-        ClipboardWriter clipboardWriter,
-        SelectionResult selection)
+    private async void HandleSelectionCompleted(object? sender, SelectionCompletedEventArgs args)
     {
-        string json = SelectionJsonSerializer.Serialize(selection);
+        string json = SelectionJsonSerializer.Serialize(args.Selection);
 
         try
         {
             Log.Information(
                 "Selection completed at ({X},{Y}) with size ({Width},{Height})",
-                selection.X,
-                selection.Y,
-                selection.Width,
-                selection.Height);
+                args.Selection.X,
+                args.Selection.Y,
+                args.Selection.Width,
+                args.Selection.Height);
 
+            ClipboardWriter clipboardWriter = new(Dispatcher);
             ClipboardRetryResult result = await clipboardWriter.WriteTextAsync(json);
             if (result.Succeeded)
             {
                 Log.Information("Clipboard write succeeded after {Attempts} attempt(s)", result.Attempts);
-                TryTerminate(SuccessExitCode);
+                CompleteCaptureSession();
                 return;
             }
 
@@ -119,6 +135,32 @@ public partial class App : Application
                 exception,
                 "Unexpected selection completion failure");
         }
+    }
+
+    private void HandleSelectionCancelled(object? sender, SelectionCancelledEventArgs args)
+    {
+        Log.Information("Selection cancelled: {Reason}", args.Reason);
+        Dispatcher.BeginInvoke(CompleteCaptureSession, DispatcherPriority.Send);
+    }
+
+    private void CompleteCaptureSession()
+    {
+        sessionCoordinator?.CompleteCapture(CleanupSelectionWindow);
+    }
+
+    private void CleanupSelectionWindow()
+    {
+        SelectionWindow? window = selectionWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        window.SelectionCompleted -= HandleSelectionCompleted;
+        window.SelectionCancelled -= HandleSelectionCancelled;
+        window.ReleaseMouseCapture();
+        window.CloseForSessionCleanup();
+        selectionWindow = null;
     }
 
     private void InstallExceptionHandlers()
@@ -232,17 +274,16 @@ public partial class App : Application
         }
 
         cleanupCompleted = true;
+        _ = sessionCoordinator?.BeginExit();
 
         try
         {
-            selectionWindow?.ReleaseMouseCapture();
-
             if (dialogMessage is not null)
             {
                 TryShowFailureDialog(dialogMessage);
             }
 
-            selectionWindow?.Close();
+            CleanupSelectionWindow();
         }
         catch (Exception exception)
         {
@@ -351,6 +392,7 @@ public partial class App : Application
         if (!cleanupCompleted)
         {
             cleanupCompleted = true;
+            _ = sessionCoordinator?.BeginExit();
             ReleaseNonUiResources(terminationGate.SelectedExitCode ?? e.ApplicationExitCode);
         }
 

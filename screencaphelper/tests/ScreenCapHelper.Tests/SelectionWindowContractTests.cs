@@ -1,6 +1,7 @@
 using ScreenCapHelper.Domain;
 using ScreenCapHelper.Monitoring;
 using ScreenCapHelper.Selection;
+using System.Windows.Threading;
 
 namespace ScreenCapHelper.Tests;
 
@@ -36,6 +37,38 @@ public sealed class SelectionWindowContractTests
 
             Assert.Equal(SelectionCancellationReason.FocusLost, actual);
             window.Close();
+        });
+    }
+
+    [Fact]
+    public void UnexpectedCloseIsNormalizedToCancellation()
+    {
+        RunInSta(() =>
+        {
+            SelectionWindow window = CreateWindow();
+            SelectionCancellationReason? actual = null;
+            window.SelectionCancelled += (_, e) => actual = e.Reason;
+
+            window.Close();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+            Assert.Equal(SelectionCancellationReason.UnexpectedClose, actual);
+            window.CloseForSessionCleanup();
+        });
+    }
+
+    [Fact]
+    public void SessionCleanupCloseDoesNotRaiseCancellation()
+    {
+        RunInSta(() =>
+        {
+            SelectionWindow window = CreateWindow();
+            int cancellations = 0;
+            window.SelectionCancelled += (_, _) => cancellations++;
+
+            window.CloseForSessionCleanup();
+
+            Assert.Equal(0, cancellations);
         });
     }
 
