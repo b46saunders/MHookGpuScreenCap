@@ -60,7 +60,7 @@ public sealed class SelectionWindow : Window
     {
         base.OnMouseLeftButtonDown(e);
 
-        if (!interaction.TryBegin(ToPhysicalPoint(e.GetPosition(this))))
+        if (!interaction.TryBegin(GetMessagePhysicalPoint()))
         {
             return;
         }
@@ -78,7 +78,7 @@ public sealed class SelectionWindow : Window
 
         if (interaction.State == SelectionInteractionState.Dragging)
         {
-            UpdateSelectionPreview(interaction.Update(ToPhysicalPoint(e.GetPosition(this))));
+            UpdateSelectionPreview(interaction.Update(GetMessagePhysicalPoint()));
         }
     }
 
@@ -92,7 +92,7 @@ public sealed class SelectionWindow : Window
         }
 
         e.Handled = true;
-        SelectionTermination? termination = interaction.Complete(ToPhysicalPoint(e.GetPosition(this)));
+        SelectionTermination? termination = interaction.Complete(GetMessagePhysicalPoint());
         ReleaseMouseCapture();
         Finish(termination);
     }
@@ -155,10 +155,20 @@ public sealed class SelectionWindow : Window
         }
     }
 
-    private SelectionPoint ToPhysicalPoint(Point point)
+    private SelectionPoint GetMessagePhysicalPoint()
     {
-        int localX = ToPhysicalAxis(point.X, monitor.Bounds.Width, monitor.DpiTransform.DipToPhysicalX);
-        int localY = ToPhysicalAxis(point.Y, monitor.Bounds.Height, monitor.DpiTransform.DipToPhysicalY);
+        uint packedPosition = NativeMethods.GetMessagePos();
+        int screenX = unchecked((short)(packedPosition & 0xFFFF));
+        int screenY = unchecked((short)(packedPosition >> 16));
+
+        int localX = ToPhysicalAxis(
+            screenX - monitor.Bounds.X,
+            monitor.Bounds.Width,
+            static value => checked((int)Math.Round(value, MidpointRounding.AwayFromZero)));
+        int localY = ToPhysicalAxis(
+            screenY - monitor.Bounds.Y,
+            monitor.Bounds.Height,
+            static value => checked((int)Math.Round(value, MidpointRounding.AwayFromZero)));
         return new SelectionPoint(
             checked(monitor.Bounds.X + localX),
             checked(monitor.Bounds.Y + localY));

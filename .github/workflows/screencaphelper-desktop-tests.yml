@@ -1,0 +1,64 @@
+name: ScreenCapHelper Desktop Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "screencaphelper/**"
+      - ".github/workflows/screencaphelper-desktop-tests.yml"
+  pull_request:
+    paths:
+      - "screencaphelper/**"
+      - ".github/workflows/screencaphelper-desktop-tests.yml"
+
+jobs:
+  desktop-integration:
+    name: Interactive Windows desktop integration
+    runs-on: [self-hosted, Windows, X64, interactive-desktop, screencaphelper-exclusive]
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Report desktop session
+        shell: powershell
+        run: |
+          Write-Host "User: $env:USERNAME"
+          Write-Host "Session: $env:SESSIONNAME"
+          Get-CimInstance Win32_DesktopMonitor | Format-List Name,ScreenWidth,ScreenHeight
+
+      - name: Restore
+        working-directory: screencaphelper
+        run: dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
+
+      - name: Build Release
+        working-directory: screencaphelper
+        run: dotnet build ScreenCapHelper.sln --no-restore --configuration Release
+
+      - name: Run headless unit tests
+        working-directory: screencaphelper
+        run: >-
+          dotnet test tests\ScreenCapHelper.Tests\ScreenCapHelper.Tests.csproj
+          --no-restore --no-build --configuration Release
+          --logger "trx;LogFileName=unit-tests.trx"
+          --results-directory TestResults\Unit
+
+      - name: Run desktop integration tests serially
+        working-directory: screencaphelper
+        run: >-
+          dotnet test tests\ScreenCapHelper.DesktopTests\ScreenCapHelper.DesktopTests.csproj
+          --no-restore --no-build --configuration Release
+          --filter Category=DesktopIntegration
+          --logger "trx;LogFileName=desktop-tests.trx"
+          --results-directory TestResults\Desktop
+
+      - name: Upload test results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screencaphelper-desktop-test-results
+          if-no-files-found: warn
+          path: |
+            screencaphelper/TestResults/**
+            screencaphelper/src/ScreenCapHelper/bin/Release/net9.0-windows/log-latest.txt
+            screencaphelper/src/ScreenCapHelper/bin/Release/net9.0-windows/log-latest.*.old

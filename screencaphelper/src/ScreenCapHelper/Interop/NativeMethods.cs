@@ -13,6 +13,9 @@ internal static class NativeMethods
     internal static extern bool GetCursorPos(out NativePoint point);
 
     [DllImport("user32.dll")]
+    internal static extern uint GetMessagePos();
+
+    [DllImport("user32.dll")]
     internal static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

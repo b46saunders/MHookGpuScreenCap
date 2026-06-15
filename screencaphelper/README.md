@@ -4,7 +4,7 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-Phases 1 through 10 are complete and approved. Phase 11 desktop-integration test automation is planned but not started.
+Phases 1 through 10 are complete and approved. Phase 11 desktop-integration test automation is implemented and awaiting approval.
 
 Verification on 2026-06-14 passed in both Debug and Release: each build completed with 0 warnings and 0 errors, and each test run reported 61 passed, 0 failed, and 0 skipped. Runtime probes observed all four exit codes, exact clipboard output, silent success/cancellation, one-dialog failure handling, single-instance rejection, mutex reacquisition, and no console window. The earlier two-monitor input suite remains valid at 150% and 100% DPI.
 
@@ -71,17 +71,33 @@ Exit codes:
 
 ## Build and Test
 
-Run from `screencaphelper`:
+Run the fast headless suite from `screencaphelper`:
 
 ```powershell
 dotnet restore ScreenCapHelper.sln --configfile ..\NuGet.Config
 dotnet build ScreenCapHelper.sln --no-restore --configuration Debug
-dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Debug
+dotnet test tests\ScreenCapHelper.Tests\ScreenCapHelper.Tests.csproj --no-restore --no-build --configuration Debug
 dotnet build ScreenCapHelper.sln --no-restore --configuration Release
-dotnet test ScreenCapHelper.sln --no-restore --no-build --configuration Release
+dotnet test tests\ScreenCapHelper.Tests\ScreenCapHelper.Tests.csproj --no-restore --no-build --configuration Release
 ```
 
 The helper solution is independent of `MHookGpuScreenCap.sln` and does not reference existing repository projects.
+
+## Desktop Integration Tests
+
+`ScreenCapHelper.DesktopTests` launches the normal Release build output and drives the real WPF process through Win32 input, window, monitor, clipboard, mutex, and dialog APIs. It does not invoke `publish.ps1` or inspect deployment output.
+
+Run it only in an unlocked interactive Windows session with exclusive control of the pointer, focus, and clipboard:
+
+```powershell
+dotnet test tests\ScreenCapHelper.DesktopTests\ScreenCapHelper.DesktopTests.csproj `
+  --no-restore --no-build --configuration Release `
+  --filter Category=DesktopIntegration
+```
+
+The project is serialized globally and restores the cursor, clipboard text where representable, foreground window, clipboard locks, suite-owned temporary files, and launched processes during cleanup. Optional monitor topology and 100%, 125%, and 150% DPI capabilities are reported as explicit skips when absent.
+
+CI uses `.github/workflows/screencaphelper-desktop-tests.yml` and requires a self-hosted runner labeled `interactive-desktop` and `screencaphelper-exclusive`. That account must auto-log on to an unlocked desktop with sleep, automatic locking, screen saver, display power-off, and disruptive notifications disabled.
 
 ## Publish
 
@@ -119,24 +135,15 @@ The shortcut must remain in a Windows location that processes shortcut keys, nor
 - Publishing targets self-contained Windows x64 only. ARM64 and x86 packages are not produced.
 - The .NET single-file option bundles managed application content, but WPF requires native support DLLs beside `ScreenCapHelper.exe`; deploy the whole publish folder.
 - Focus loss, `Alt+Tab`, right-click, `Esc`, and zero-area selections cancel intentionally and preserve the clipboard.
-- Actual desktop interaction, clipboard contention, monitor arrangement, and DPI alignment require manual Windows checks; unit tests cover the deterministic geometry, serialization, retry, logging, and lifecycle contracts.
+- Desktop-global behavior requires an unlocked interactive session and cannot run on a service-session or headless hosted runner.
 
 ## Manual Smoke-Test Checklist
 
-Run these checks against `screencaphelper\publish\ScreenCapHelper.exe` on the intended Windows hardware:
+The automated desktop suite now covers objective process, input, clipboard, dialog, exit-code, mutex, monitor-coordinate, DPI, logging, and cleanup behavior. Retain only these manual checks:
 
-1. Launch on each available monitor and confirm only the monitor containing the pointer dims.
-2. Drag in all four directions and compare the preview label with the compact clipboard JSON.
-3. Test a `1 x 1` selection, every monitor edge, and dragging beyond each edge; confirm the endpoint is clamped.
-4. Test Windows scaling at 100%, 125%, 150%, and on mixed-DPI monitors where those configurations are available.
-5. Seed the clipboard, then confirm `Esc`, right-click, click-without-drag, `Alt+Tab`, and focus loss cancel without changing it.
-6. While one overlay is active, launch a second process and confirm no second overlay appears and the second process exits with code `2`.
-7. Hold the Windows clipboard open from another process long enough to exhaust retries; confirm one error dialog includes the JSON and the process exits with code `3`.
-8. Launch from a location where the process cannot write logs and confirm selection still works without a logging-error dialog.
-9. In a writable deployment, confirm `log-latest.txt` appears beside the executable and is renamed to a timestamped `.old` file on the next launch.
-10. Confirm no console window appears and no notification is shown after a successful copy.
-
-Hardware-specific residual verification must be recorded rather than assumed. In particular, repeat checks 1 through 4 after changing monitor topology or adding scaling modes that were unavailable during development.
+1. Confirm the dimming opacity, clear selection interior, cyan border thickness/placement, crosshair, and coordinate-label placement are visually acceptable.
+2. Confirm no perceptible console flash or success notification appears during normal human use.
+3. Repeat visual alignment and edge-placement checks on 125% scaling and monitors positioned right of, above, or below the primary when those configurations become available.
 
 ## Final Validation
 

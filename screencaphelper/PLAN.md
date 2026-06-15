@@ -432,7 +432,7 @@ Update this table at the end of each phase. A phase is `Complete` only after its
 | 8. Application lifecycle and exit codes | Complete | Passed: 61 tests; all exit codes and lifecycle smoke checks | Approved 2026-06-14 |
 | 9. Publish and Git hygiene | Complete | Passed: Debug/Release builds and 61 tests; guarded win-x64 self-contained publish and cancellation smoke | Approved 2026-06-14 |
 | 10. Documentation and final validation | Complete | Passed: Release build, 61 tests, publish, two-monitor desktop checks, artifact and scope review | Approved 2026-06-14 |
-| 11. Automated desktop integration tests | Not started | Not run; specification in `DESKTOP-INTEGRATION-TEST-PLAN.md` | Pending |
+| 11. Automated desktop integration tests | Complete | Release build and 61 unit tests passed; desktop suite passed twice with 25 passed and 4 capability skips per run | Approved 2026-06-15 |
 
 Allowed status values are `Not started`, `In progress`, `Blocked`, `Awaiting approval`, and `Complete`.
 
@@ -1020,6 +1020,16 @@ Verification gate:
 - CI records explicit results/skips for monitor topology and DPI capabilities.
 - The manual checklist is updated to retain only subjective visual checks and hardware configurations absent from CI.
 - Update implementation notes and documentation, present exact unit/desktop test totals, and stop for user approval before committing.
+
+#### Phase 11 Implementation Notes
+
+- Added the serialized Windows-only `ScreenCapHelper.DesktopTests` xUnit project to the isolated solution. Its reusable harness discovers windows by process ID, drives real keyboard and mouse transitions through `SendInput`, uses physical cursor and Per-Monitor V2 coordinate APIs, controls the clipboard from STA threads, holds clipboard ownership for contention cases, inspects and dismisses dialogs, validates logs, and performs bounded suite-owned cleanup.
+- Added automated coverage for all drag directions, exact `1 x 1`, all monitor edges, every attached monitor, cancellation and ignored input, exit codes `0` through `3`, mutex rejection and reacquisition, transient and exhausted clipboard contention, startup wait-handle collision, no-console/no-success-dialog behavior, log creation/rotation/flushing, unwritable logging, and process/overlay cleanup.
+- Added capability reporting for 96, 120, and 144 DPI plus negative, right, above, and below monitor topologies. Discovery-time xUnit skips record precise reasons when optional hardware is absent.
+- Desktop testing exposed a mixed-DPI input defect when WPF created the overlay HWND at primary-monitor DPI before moving it to a lower-DPI display. Mouse handlers now use the physical screen coordinates attached to each Win32 mouse message, preserving event timing and monitor-local physical pixels independently of stale WPF DIP state.
+- Added `.github/workflows/screencaphelper-desktop-tests.yml` for an exclusive unlocked self-hosted Windows runner. It restores and builds Release, runs the 61 headless unit tests and serialized desktop suite separately, and uploads TRX results plus application logs even on failure. The workflow has not been executed from this local session because no GitHub interactive runner is available here.
+- Updated `README.md` so the default test commands remain headless and the manual checklist contains only subjective visual checks and unavailable hardware configurations. Publishing remains outside the desktop project and workflow.
+- Local verification on 2026-06-14 completed with 0 build warnings/errors, 61 unit tests passed, and two consecutive desktop runs each reporting 25 passed, 0 failed, and 4 skipped. Skips were 125% DPI and monitors positioned right of, above, or below the primary; 100%, 150%, and negative-origin capabilities were present.
 
 ## Publish Workflow
 
