@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using ScreenCapHelper.Clipboard;
 using ScreenCapHelper.Domain;
+using ScreenCapHelper.Interop;
 using ScreenCapHelper.Lifecycle;
 using ScreenCapHelper.Logging;
 using ScreenCapHelper.Monitoring;
@@ -14,12 +15,16 @@ namespace ScreenCapHelper;
 public partial class App : Application
 {
     private const string InstanceMutexName = "Local\\ScreenCapHelper.SelectionOverlay";
+    private const int NormalExitCode = 0;
     private const int SecondInstanceExitCode = 2;
     private const int FailureExitCode = 3;
 
     private readonly ApplicationTerminationGate terminationGate = new();
     private CaptureSessionCoordinator? sessionCoordinator;
+    private GlobalHotKeyService? hotKeyService;
     private SingleInstanceMutex? instanceMutex;
+    private NativeControlMessageController? messageController;
+    private NativeControlMessageWindow? messageWindow;
     private SelectionWindow? selectionWindow;
     private bool exceptionHandlersInstalled;
     private bool cleanupCompleted;
@@ -49,10 +54,30 @@ public partial class App : Application
                 return;
             }
 
-            sessionCoordinator.CompleteStartup();
+            messageController = new NativeControlMessageController(
+                () => hotKeyService?.IsRegistered == true,
+                () => sessionCoordinator.State == ApplicationSessionState.Idle,
+                action => Dispatcher.BeginInvoke(action, DispatcherPriority.Input),
+                RequestCapture,
+                () => TryTerminate(NormalExitCode));
+            messageWindow = new NativeControlMessageWindow(ProcessControlMessage);
+            hotKeyService = new GlobalHotKeyService(
+                messageWindow.Handle,
+                new GlobalHotKeyNativeApi());
 
-            // Phase 2 replaces this single startup request with the resident hotkey control surface.
-            Dispatcher.BeginInvoke(RequestCapture, DispatcherPriority.ApplicationIdle);
+            HotKeyNativeCallResult registration = hotKeyService.Register();
+            if (registration.Succeeded)
+            {
+                Log.Information("Registered Ctrl+Alt+P global hotkey");
+            }
+            else
+            {
+                Log.Warning(
+                    "Ctrl+Alt+P global hotkey is unavailable. Win32 error: {ErrorCode}",
+                    registration.ErrorCode);
+            }
+
+            sessionCoordinator.CompleteStartup();
         }
         catch (Exception exception)
         {
@@ -61,6 +86,39 @@ public partial class App : Application
                 exception,
                 "ScreenCapHelper startup failed");
         }
+    }
+
+    internal HotKeyNativeCallResult RetryHotKeyRegistration()
+    {
+        Dispatcher.VerifyAccess();
+        if (hotKeyService is null)
+        {
+            throw new InvalidOperationException("The global hotkey service is not initialized.");
+        }
+
+        HotKeyNativeCallResult result = hotKeyService.RetryRegistration();
+        if (result.Succeeded)
+        {
+            Log.Information("Registered Ctrl+Alt+P global hotkey after explicit retry");
+        }
+        else
+        {
+            Log.Warning(
+                "Ctrl+Alt+P global hotkey retry failed. Win32 error: {ErrorCode}",
+                result.ErrorCode);
+        }
+
+        return result;
+    }
+
+    private IntPtr ProcessControlMessage(
+        IntPtr window,
+        int message,
+        IntPtr wParam,
+        IntPtr lParam,
+        ref bool handled)
+    {
+        return messageController?.ProcessMessage(message, wParam, ref handled) ?? IntPtr.Zero;
     }
 
     private void RequestCapture()
@@ -315,6 +373,7 @@ public partial class App : Application
     private void ReleaseNonUiResources(int exitCode)
     {
         RemoveExceptionHandlers();
+        ReleaseNativeControlSurface();
         TryCloseLogging(exitCode);
 
         try
@@ -328,6 +387,47 @@ public partial class App : Application
         finally
         {
             instanceMutex = null;
+        }
+    }
+
+    private void ReleaseNativeControlSurface()
+    {
+        GlobalHotKeyService? currentHotKeyService = hotKeyService;
+        hotKeyService = null;
+
+        if (currentHotKeyService is not null)
+        {
+            try
+            {
+                HotKeyNativeCallResult result = currentHotKeyService.ReleaseRegistration();
+                if (!result.Succeeded)
+                {
+                    Log.Warning(
+                        "Could not unregister Ctrl+Alt+P global hotkey. Win32 error: {ErrorCode}",
+                        result.ErrorCode);
+                }
+            }
+            catch (Exception exception)
+            {
+                TryLogError(exception, "Global hotkey cleanup failed");
+            }
+            finally
+            {
+                currentHotKeyService.Dispose();
+            }
+        }
+
+        NativeControlMessageWindow? currentMessageWindow = messageWindow;
+        messageWindow = null;
+        messageController = null;
+
+        try
+        {
+            currentMessageWindow?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            TryLogError(exception, "Native control message window cleanup failed");
         }
     }
 
@@ -397,5 +497,12 @@ public partial class App : Application
         }
 
         base.OnExit(e);
+    }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        e.Cancel = false;
+        TryTerminate(NormalExitCode);
+        base.OnSessionEnding(e);
     }
 }
