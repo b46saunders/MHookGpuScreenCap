@@ -4,13 +4,25 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-The tray conversion described by `TRAY-APP-PLAN.md` is in Phase 2. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful or cancelled sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
+The tray conversion described by `TRAY-APP-PLAN.md` is in Phase 3. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful or cancelled sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
 
 Normal startup is resident and windowless. A hidden top-level native control window registers fixed `Ctrl+Alt+P` as `MOD_CONTROL | MOD_ALT | MOD_NOREPEAT` with `VK_P`; each `WM_HOTKEY` request is posted to the WPF dispatcher and admitted only from idle. The registration remains owned while the process runs, and repeated or busy activations are discarded without queueing a later capture.
 
-Initial registration failure is recoverable state: startup continues idle, no periodic retry or polling occurs, and an explicit retry API can attempt registration again. Phase 3 will expose that state through the tray UI and notifications; there is no tray icon or user-facing hotkey failure notification yet.
+The resident process now owns a WinForms tray icon and stable `Capture`, `Retry Hotkey`, separator, and `Exit` menu. `Capture` shows `Ctrl+Alt+P`, remains disabled through startup and while a capture is active, and runs only after the context menu closes. Left-click and double-click have no action. Opening the menu during capture naturally deactivates and cancels the overlay before the process returns to idle.
 
-Phase 2 verification on 2026-06-15 built Debug and Release with 0 warnings and 0 errors. The focused unit project passed 86 tests in each configuration. Per the tray plan, the obsolete one-shot desktop suite was not run, repaired, or used as an intermediate gate.
+Initial hotkey registration failure is recoverable: the tooltip changes to `ScreenCapHelper - hotkey unavailable`, one informational balloon is requested, tray capture remains usable, and `Retry Hotkey` becomes enabled. Successful explicit retry restores the healthy tooltip, disables retry, and requests the `Ctrl+Alt+P is now active` balloon. Explorer shell recreation is handled through the registered `TaskbarCreated` message and restores tray visibility.
+
+Phase 3 verification on 2026-06-15 built Debug and Release with 0 warnings and 0 errors. The focused unit project passed 102 tests in each configuration. Per the tray plan, the obsolete one-shot desktop suite was not run, repaired, or used as an intermediate gate.
+
+## Tray UI
+
+- The embedded application/tray icon contains black-square, thin-white-outline frames at 16, 20, 24, 32, 40, 48, and 256 pixels.
+- Healthy tooltip: `ScreenCapHelper - Ctrl+Alt+P to capture`.
+- Failure tooltip: `ScreenCapHelper - hotkey unavailable`.
+- `Capture` resolves the monitor nearest the pointer only after the context menu has closed.
+- `Retry Hotkey` is always visible. It is disabled while registration is healthy and enabled after a failed initial attempt or retry.
+- `Exit` is always enabled and currently uses the existing final termination callback. The complete resident shutdown policy remains Phase 4 work.
+- Informational tray balloons have no blocking fallback and therefore obey Windows notification suppression settings.
 
 ## Implemented Domain Contracts
 
@@ -54,9 +66,9 @@ Phase 2 verification on 2026-06-15 built Debug and Release with 0 warnings and 0
 ## Application Lifecycle
 
 - A named per-session mutex remains owned for the resident process lifetime. A second launch creates no window and exits immediately.
-- The native control surface is a zero-size hidden top-level `HwndSource`, with tool-window and no-activate styles. It has no taskbar button or `Alt+Tab` presence and remains eligible for session and future shell broadcast messages.
+- The native control surface is a zero-size hidden top-level `HwndSource`, with tool-window and no-activate styles. It has no taskbar button or `Alt+Tab` presence and receives hotkey, session, and `TaskbarCreated` shell messages.
 - The fixed `Ctrl+Alt+P` registration is attempted once after the hidden window is created. Messages received before registration are ignored, so holding the shortcut during startup does not request a capture.
-- Registration availability is independent of capture-session state. Failure leaves the process idle and recoverable through explicit retry; there is no timer or polling loop.
+- Tray infrastructure is created before the first hotkey registration attempt. Registration availability is independent of capture-session state; failure leaves the process idle and recoverable through explicit retry, with no timer or polling loop.
 - The dispatcher-owned lifecycle distinguishes `Starting`, `Idle`, `Capturing`, `ReportingError`, and `Exiting`. Exactly one request is admitted from idle; requests while busy are discarded rather than queued.
 - Session cleanup releases mouse capture and closes the overlay before returning to idle. It does not flush logging, release the mutex, or call WPF `Shutdown`.
 - Windows session ending selects normal exit code `0`. Final cleanup unregisters the hotkey and disposes the hidden native window idempotently; unregister failure is logged and does not block shutdown.
@@ -68,7 +80,7 @@ Current final process exit codes:
 
 | Code | Meaning |
 | ---: | --- |
-| `0` | Normal final resident-process exit (production exit UI arrives in later phases) |
+| `0` | Normal tray `Exit` or Windows session shutdown |
 | `2` | Another ScreenCapHelper instance is active |
 | `3` | Fatal startup, clipboard, or unexpected process failure pending Phase 4 policy conversion |
 
@@ -95,7 +107,7 @@ The helper solution is independent of `MHookGpuScreenCap.sln` and does not refer
 
 ## Desktop Integration Tests
 
-`ScreenCapHelper.DesktopTests` still describes the completed one-shot baseline. Its process-exit expectations are intentionally deferred for conversion in tray Phase 5, and it is not Phase 2 acceptance evidence. It also requires an unlocked interactive desktop with exclusive global input access, which restricted agent sessions do not provide.
+`ScreenCapHelper.DesktopTests` still describes the completed one-shot baseline. Its process-exit expectations are intentionally deferred for conversion in tray Phase 5, and it is not Phase 3 acceptance evidence. It also requires an unlocked interactive desktop with exclusive global input access, which restricted agent sessions do not provide.
 
 The project launches the normal Release build output and drives the real WPF process through Win32 input, window, monitor, clipboard, mutex, and dialog APIs. It does not invoke `publish.ps1` or inspect deployment output.
 
@@ -127,14 +139,14 @@ The .NET 9 WPF publication currently contains the executable, `appsettings.json`
 
 ## Current Invocation
 
-A normal launch creates no overlay and waits for a fresh `Ctrl+Alt+P` activation after registration. Each accepted activation resolves the monitor currently nearest the pointer and starts one capture session. There is no command-line immediate-capture compatibility mode.
+A normal launch creates the tray icon without a startup balloon and waits for a fresh `Ctrl+Alt+P` activation or tray `Capture`. Each accepted request resolves the monitor currently nearest the pointer and starts one capture session. There is no command-line immediate-capture compatibility mode.
 
 ## Known Constraints
 
 - A selection is restricted to the monitor containing the mouse pointer when that capture request starts. Cross-monitor rectangles are not supported.
 - Clipboard coordinates are local to that starting monitor, in physical pixels. They are not virtual-desktop coordinates, so `x` and `y` are never negative even when the monitor is left of or above the primary display.
 - The overlay shows the live desktop and does not freeze or capture image pixels.
-- The process is resident and supports the fixed global hotkey, but Phase 2 has no tray icon, menu, tooltip, notification, Explorer restart recovery, or normal user-facing exit command.
+- Phase 4 still owns broad recoverable monitor/capture-start handling, recoverable clipboard-error policy, complete app-owned-dialog busy handling, and expanded final shutdown cleanup.
 - Publishing targets self-contained Windows x64 only. ARM64 and x86 packages are not produced.
 - The .NET single-file option bundles managed application content, but WPF requires native support DLLs beside `ScreenCapHelper.exe`; deploy the whole publish folder.
 - Focus loss, `Alt+Tab`, `Alt+F4`, unexpected close, right-click, `Esc`, and zero-area selections cancel intentionally and preserve the clipboard.
@@ -142,11 +154,13 @@ A normal launch creates no overlay and waits for a fresh `Ctrl+Alt+P` activation
 
 ## Manual Smoke-Test Checklist
 
-The existing desktop suite still encodes the superseded one-shot exit contract and is scheduled for conversion in tray Phase 5. During Phase 2, use only safe visual checks and terminate the resident process through controlled test cleanup:
+The existing desktop suite still encodes the superseded one-shot exit contract and is scheduled for conversion in tray Phase 5. During Phase 3, use only safe visual checks and tray `Exit` for normal termination:
 
-1. Confirm the dimming opacity, clear selection interior, cyan border thickness/placement, crosshair, and coordinate-label placement are visually acceptable.
-2. Confirm a fresh `Ctrl+Alt+P` press opens one overlay, success or cancellation removes it while the owner process remains alive, and holding or repeating the shortcut does not queue another capture.
-3. Repeat visual alignment and edge-placement checks on 125% scaling and monitors positioned right of, above, or below the primary when those configurations become available.
+1. Confirm the black-square icon and white outline remain readable in light and dark taskbar modes, and that the menu order and shortcut text are stable.
+2. Confirm left-click and double-click do nothing, right-click opens the standard menu, and tray `Capture` starts only after the menu closes.
+3. Confirm opening the tray menu during capture cancels the overlay and returns to idle, while `Exit` remains available.
+4. Where a controlled hotkey conflict is available, confirm the failure tooltip/balloon/manual Capture behavior and explicit retry transition.
+5. Repeat visual alignment and edge-placement checks on 125% scaling and monitors positioned right of, above, or below the primary when those configurations become available.
 
 ## Historical One-Shot Validation
 

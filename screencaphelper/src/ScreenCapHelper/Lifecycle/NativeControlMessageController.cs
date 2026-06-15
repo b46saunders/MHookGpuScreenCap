@@ -5,7 +5,9 @@ internal sealed class NativeControlMessageController(
     Func<bool> canRequestCapture,
     Action<Action> dispatch,
     Action requestCapture,
-    Action requestSessionShutdown)
+    Action requestSessionShutdown,
+    int taskbarCreatedMessage = 0,
+    Action? restoreTrayIcon = null)
 {
     internal const int WindowMessageHotKey = 0x0312;
     internal const int WindowMessageQueryEndSession = 0x0011;
@@ -21,6 +23,8 @@ internal sealed class NativeControlMessageController(
         ?? throw new ArgumentNullException(nameof(requestCapture));
     private readonly Action requestSessionShutdown = requestSessionShutdown
         ?? throw new ArgumentNullException(nameof(requestSessionShutdown));
+    private readonly int taskbarCreatedMessage = taskbarCreatedMessage;
+    private readonly Action restoreTrayIcon = restoreTrayIcon ?? (() => { });
 
     internal IntPtr ProcessMessage(
         int message,
@@ -54,6 +58,12 @@ internal sealed class NativeControlMessageController(
         {
             handled = true;
             dispatch(requestSessionShutdown);
+        }
+
+        if (taskbarCreatedMessage != 0 && message == taskbarCreatedMessage)
+        {
+            handled = true;
+            dispatch(restoreTrayIcon);
         }
 
         return IntPtr.Zero;

@@ -170,6 +170,30 @@ public sealed class NativeControlMessageControllerTests
         Assert.Equal(1, shutdowns);
     }
 
+    [Fact]
+    public void TaskbarCreatedRestoresTheTrayOnTheDispatcher()
+    {
+        const int taskbarCreated = 0xC123;
+        List<Action> dispatcherQueue = [];
+        int restorations = 0;
+        NativeControlMessageController controller = new(
+            () => true,
+            () => true,
+            dispatcherQueue.Add,
+            () => { },
+            () => { },
+            taskbarCreated,
+            () => restorations++);
+        bool handled = false;
+
+        controller.ProcessMessage(taskbarCreated, IntPtr.Zero, ref handled);
+
+        Assert.True(handled);
+        Assert.Equal(0, restorations);
+        Assert.Single(dispatcherQueue)();
+        Assert.Equal(1, restorations);
+    }
+
     private static NativeControlMessageController CreateController(
         Func<bool> registered,
         List<Action> dispatcherQueue,

@@ -1,12 +1,12 @@
 # ScreenCapHelper Original One-Shot Plan
 
-> Historical baseline: this document records the completed launch-and-exit implementation. `TRAY-APP-PLAN.md` is now the source of truth for the resident tray conversion. Tray Phase 1 replaced capture-triggered process exit with a reusable dispatcher-owned session lifecycle. Phase 2 removed the temporary startup capture and added a hidden top-level native control window plus fixed `Ctrl+Alt+P` registration, dispatcher message serialization, recoverable explicit retry state, and final native cleanup. Tray UI and notifications remain later-phase work.
+> Historical baseline: this document records the completed launch-and-exit implementation. `TRAY-APP-PLAN.md` is now the source of truth for the resident tray conversion. Tray Phases 1 and 2 added reusable capture sessions, the hidden native control window, and fixed `Ctrl+Alt+P` registration. Tray Phase 3 adds the resident icon and stable menu, hotkey availability presentation and retry notifications, post-menu-close capture dispatch, and `TaskbarCreated` recovery. Phase 4 still owns broader recoverable errors and complete final shutdown policy.
 
 ## Purpose
 
 Build a small, isolated Windows desktop utility that lets the user select a rectangular screen region and copies its monitor-local physical-pixel coordinates to the clipboard as compact JSON.
 
-The original utility was launch-and-exit. The current Phase 2 implementation starts resident and windowless, waits for fixed `Ctrl+Alt+P`, and returns to idle after capture success or cancellation. It does not yet expose a tray UI.
+The original utility was launch-and-exit. The current Phase 3 implementation starts resident with only a tray icon, accepts fixed `Ctrl+Alt+P` or tray `Capture`, and returns to idle after capture success or cancellation.
 
 ## Scope
 

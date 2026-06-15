@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using ScreenCapHelper.Clipboard;
@@ -8,11 +9,13 @@ using ScreenCapHelper.Lifecycle;
 using ScreenCapHelper.Logging;
 using ScreenCapHelper.Monitoring;
 using ScreenCapHelper.Selection;
+using ScreenCapHelper.Tray;
 using Serilog;
+using WpfApplication = System.Windows.Application;
 
 namespace ScreenCapHelper;
 
-public partial class App : Application
+public partial class App : WpfApplication
 {
     private const string InstanceMutexName = "Local\\ScreenCapHelper.SelectionOverlay";
     private const int NormalExitCode = 0;
@@ -26,6 +29,7 @@ public partial class App : Application
     private NativeControlMessageController? messageController;
     private NativeControlMessageWindow? messageWindow;
     private SelectionWindow? selectionWindow;
+    private TrayPresentationController? trayController;
     private bool exceptionHandlersInstalled;
     private bool cleanupCompleted;
 
@@ -54,13 +58,24 @@ public partial class App : Application
                 return;
             }
 
+            int taskbarCreatedMessage = new ShellMessageRegistrar(new ShellMessageNativeApi())
+                .RegisterTaskbarCreated();
             messageController = new NativeControlMessageController(
                 () => hotKeyService?.IsRegistered == true,
-                () => sessionCoordinator.State == ApplicationSessionState.Idle,
+                () => sessionCoordinator.State == ApplicationSessionState.Idle &&
+                    trayController?.IsMenuOpen != true,
                 action => Dispatcher.BeginInvoke(action, DispatcherPriority.Input),
                 RequestCapture,
-                () => TryTerminate(NormalExitCode));
+                () => TryTerminate(NormalExitCode),
+                taskbarCreatedMessage,
+                () => trayController?.RestoreAfterShellRestart());
             messageWindow = new NativeControlMessageWindow(ProcessControlMessage);
+            trayController = new TrayPresentationController(
+                new WinFormsTrayView(LoadApplicationIcon()),
+                () => sessionCoordinator.State,
+                RequestCapture,
+                RetryHotKeyRegistration,
+                () => TryTerminate(NormalExitCode));
             hotKeyService = new GlobalHotKeyService(
                 messageWindow.Handle,
                 new GlobalHotKeyNativeApi());
@@ -78,6 +93,7 @@ public partial class App : Application
             }
 
             sessionCoordinator.CompleteStartup();
+            trayController.CompleteInitialization(registration);
         }
         catch (Exception exception)
         {
@@ -127,6 +143,8 @@ public partial class App : Application
         {
             return;
         }
+
+        trayController?.SessionStateChanged();
 
         try
         {
@@ -204,6 +222,7 @@ public partial class App : Application
     private void CompleteCaptureSession()
     {
         sessionCoordinator?.CompleteCapture(CleanupSelectionWindow);
+        trayController?.SessionStateChanged();
     }
 
     private void CleanupSelectionWindow()
@@ -392,6 +411,18 @@ public partial class App : Application
 
     private void ReleaseNativeControlSurface()
     {
+        TrayPresentationController? currentTrayController = trayController;
+        trayController = null;
+
+        try
+        {
+            currentTrayController?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            TryLogError(exception, "Tray cleanup failed");
+        }
+
         GlobalHotKeyService? currentHotKeyService = hotKeyService;
         hotKeyService = null;
 
@@ -429,6 +460,17 @@ public partial class App : Application
         {
             TryLogError(exception, "Native control message window cleanup failed");
         }
+    }
+
+    private static System.Drawing.Icon LoadApplicationIcon()
+    {
+        Uri resourceUri = new("pack://application:,,,/Assets/ScreenCapHelper.ico");
+        System.Windows.Resources.StreamResourceInfo resource = GetResourceStream(resourceUri)
+            ?? throw new InvalidOperationException("The ScreenCapHelper tray icon resource is unavailable.");
+
+        using Stream stream = resource.Stream;
+        using System.Drawing.Icon icon = new(stream);
+        return (System.Drawing.Icon)icon.Clone();
     }
 
     private void TryShowFailureDialog(string message)
