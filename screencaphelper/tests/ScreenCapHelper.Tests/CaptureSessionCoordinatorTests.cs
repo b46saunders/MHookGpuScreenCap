@@ -29,7 +29,8 @@ public sealed class CaptureSessionCoordinatorTests
         for (int session = 0; session < 4; session++)
         {
             Assert.True(coordinator.TryBeginCapture());
-            coordinator.CompleteCapture(() => { });
+            Assert.True(coordinator.TryClaimCaptureTerminal());
+            Assert.True(coordinator.TryCompleteCapture(() => { }));
             Assert.Equal(ApplicationSessionState.Idle, coordinator.State);
         }
 
@@ -44,7 +45,7 @@ public sealed class CaptureSessionCoordinatorTests
         Assert.True(coordinator.TryBeginCapture());
         ApplicationSessionState stateDuringCleanup = ApplicationSessionState.Starting;
 
-        coordinator.CompleteCapture(() => stateDuringCleanup = coordinator.State);
+        Assert.True(coordinator.TryCompleteCapture(() => stateDuringCleanup = coordinator.State));
 
         Assert.Equal(ApplicationSessionState.Capturing, stateDuringCleanup);
         Assert.Equal(ApplicationSessionState.Idle, coordinator.State);
@@ -58,7 +59,7 @@ public sealed class CaptureSessionCoordinatorTests
         Assert.True(coordinator.TryBeginCapture());
 
         Assert.Throws<InvalidOperationException>(
-            () => coordinator.CompleteCapture(() => throw new InvalidOperationException("cleanup failed")));
+            () => coordinator.TryCompleteCapture(() => throw new InvalidOperationException("cleanup failed")));
 
         Assert.Equal(ApplicationSessionState.Capturing, coordinator.State);
         Assert.False(coordinator.TryBeginCapture());
@@ -71,12 +72,39 @@ public sealed class CaptureSessionCoordinatorTests
         coordinator.CompleteStartup();
         Assert.True(coordinator.TryBeginCapture());
 
-        coordinator.BeginErrorReport();
+        Assert.True(coordinator.TryBeginErrorReport());
 
         Assert.Equal(ApplicationSessionState.ReportingError, coordinator.State);
         Assert.False(coordinator.TryBeginCapture());
-        coordinator.CompleteErrorReport(() => Assert.Equal(ApplicationSessionState.ReportingError, coordinator.State));
+        Assert.True(coordinator.TryCompleteErrorReport(
+            () => Assert.Equal(ApplicationSessionState.ReportingError, coordinator.State)));
         Assert.Equal(ApplicationSessionState.Idle, coordinator.State);
+    }
+
+    [Fact]
+    public void DoubleTerminalEventsAreIgnored()
+    {
+        CaptureSessionCoordinator coordinator = CreateCoordinator();
+        coordinator.CompleteStartup();
+        Assert.True(coordinator.TryBeginCapture());
+
+        Assert.True(coordinator.TryClaimCaptureTerminal());
+        Assert.False(coordinator.TryClaimCaptureTerminal());
+        Assert.True(coordinator.TryCompleteCapture(() => { }));
+        Assert.False(coordinator.TryCompleteCapture(() => throw new InvalidOperationException()));
+    }
+
+    [Fact]
+    public void ExitDuringCompletionNeverReturnsToIdle()
+    {
+        CaptureSessionCoordinator coordinator = CreateCoordinator();
+        coordinator.CompleteStartup();
+        Assert.True(coordinator.TryBeginCapture());
+
+        Assert.False(coordinator.TryCompleteCapture(() => Assert.True(coordinator.BeginExit())));
+
+        Assert.Equal(ApplicationSessionState.Exiting, coordinator.State);
+        Assert.False(coordinator.TryBeginCapture());
     }
 
     [Fact]

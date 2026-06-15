@@ -107,7 +107,7 @@ public sealed class NativeControlMessageControllerTests
             () => sessions.State == ApplicationSessionState.Idle);
 
         SendHotKey(controller);
-        sessions.CompleteCapture(() => { });
+        Assert.True(sessions.TryCompleteCapture(() => { }));
 
         Assert.Equal(0, accepted);
         Assert.Equal(ApplicationSessionState.Idle, sessions.State);

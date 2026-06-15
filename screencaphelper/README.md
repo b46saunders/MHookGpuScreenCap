@@ -4,7 +4,7 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-The tray conversion described by `TRAY-APP-PLAN.md` is in Phase 3. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful or cancelled sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
+The current tray implementation described by `TRAY-APP-PLAN.md` implements Phase 4. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful, cancelled, and recoverably failed sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
 
 Normal startup is resident and windowless. A hidden top-level native control window registers fixed `Ctrl+Alt+P` as `MOD_CONTROL | MOD_ALT | MOD_NOREPEAT` with `VK_P`; each `WM_HOTKEY` request is posted to the WPF dispatcher and admitted only from idle. The registration remains owned while the process runs, and repeated or busy activations are discarded without queueing a later capture.
 
@@ -12,7 +12,7 @@ The resident process now owns a WinForms tray icon and stable `Capture`, `Retry 
 
 Initial hotkey registration failure is recoverable: the tooltip changes to `ScreenCapHelper - hotkey unavailable`, one informational balloon is requested, tray capture remains usable, and `Retry Hotkey` becomes enabled. Successful explicit retry restores the healthy tooltip, disables retry, and requests the `Ctrl+Alt+P is now active` balloon. Explorer shell recreation is handled through the registered `TaskbarCreated` message and restores tray visibility.
 
-Phase 3 verification on 2026-06-15 built Debug and Release with 0 warnings and 0 errors. The focused unit project passed 102 tests in each configuration. Per the tray plan, the obsolete one-shot desktop suite was not run, repaired, or used as an intermediate gate.
+Phase 4 adds recoverable capture-start and clipboard-error handling, closeable app-owned blocking error UI, cancellation-aware clipboard retries, and ordered idempotent final cleanup. Verification on 2026-06-15 restored successfully, built Debug and Release with 0 warnings and 0 errors, and passed 114 focused unit tests in each configuration. Per the tray plan, the obsolete one-shot desktop suite remains deferred to Phase 5 and was not run, repaired, or used as a Phase 4 gate.
 
 ## Tray UI
 
@@ -21,7 +21,7 @@ Phase 3 verification on 2026-06-15 built Debug and Release with 0 warnings and 0
 - Failure tooltip: `ScreenCapHelper - hotkey unavailable`.
 - `Capture` resolves the monitor nearest the pointer only after the context menu has closed.
 - `Retry Hotkey` is always visible. It is disabled while registration is healthy and enabled after a failed initial attempt or retry.
-- `Exit` is always enabled and currently uses the existing final termination callback. The complete resident shutdown policy remains Phase 4 work.
+- `Exit` remains available while capturing or while app-owned error UI is open. It immediately begins final cleanup without confirmation.
 - Informational tray balloons have no blocking fallback and therefore obey Windows notification suppression settings.
 
 ## Implemented Domain Contracts
@@ -61,7 +61,7 @@ Phase 3 verification on 2026-06-15 built Debug and Release with 0 warnings and 0
 - Completion serializes the selection through `System.Text.Json`, copies it as plain text, closes the overlay, and returns the resident process to idle without a success notification.
 - The clipboard text is exactly `{"x":120,"y":80,"width":640,"height":480}` in lowercase property order, with no optional whitespace or trailing newline.
 - `Esc`, right-click, and every other cancellation path leave the previous clipboard unchanged.
-- If five clipboard attempts are exhausted, one error dialog includes the JSON that could not be copied and the previous clipboard is preserved. Converting this legacy fatal path into a recoverable resident-session outcome is deliberately deferred to Phase 4.
+- If five clipboard attempts are exhausted, one app-owned blocking error dialog includes the JSON that could not be copied. The previous clipboard is preserved, capture requests remain rejected while the dialog is open, and dismissal returns the resident process to idle.
 
 ## Application Lifecycle
 
@@ -70,10 +70,12 @@ Phase 3 verification on 2026-06-15 built Debug and Release with 0 warnings and 0
 - The fixed `Ctrl+Alt+P` registration is attempted once after the hidden window is created. Messages received before registration are ignored, so holding the shortcut during startup does not request a capture.
 - Tray infrastructure is created before the first hotkey registration attempt. Registration availability is independent of capture-session state; failure leaves the process idle and recoverable through explicit retry, with no timer or polling loop.
 - The dispatcher-owned lifecycle distinguishes `Starting`, `Idle`, `Capturing`, `ReportingError`, and `Exiting`. Exactly one request is admitted from idle; requests while busy are discarded rather than queued.
-- Session cleanup releases mouse capture and closes the overlay before returning to idle. It does not flush logging, release the mutex, or call WPF `Shutdown`.
-- Windows session ending selects normal exit code `0`. Final cleanup unregisters the hotkey and disposes the hidden native window idempotently; unregister failure is logged and does not block shutdown.
+- Monitor discovery and overlay startup failures are logged, request one non-blocking tray balloon, fully clean the failed session, and return to idle.
+- Session cleanup releases mouse capture, closes the overlay, and disposes capture cancellation state before returning to idle. It does not flush logging, release the mutex, or call WPF `Shutdown`.
+- Tray `Exit` and Windows session ending select normal exit code `0`. Final cleanup first enters `Exiting`, cancels active clipboard work, closes app-owned dialogs and overlays where possible, unregisters the hotkey, removes the tray icon, disposes the hidden native window, flushes logging, releases the mutex, and shuts down WPF.
+- Final cleanup is ordered, idempotent, and best effort. Dialog, overlay, hotkey, tray, message-window, logging, and mutex failures are logged where possible and do not prevent later cleanup steps.
 - `ApplicationTerminationGate` remains first-result-wins and is reserved for final process termination. Capture success and ordinary cancellation do not select an exit code.
-- Dispatcher, unobserved-task, and process-level exceptions retain the final fatal termination path. Broader resident error-policy conversion is deferred to Phase 4.
+- Fatal startup, dispatcher, unobserved-task, and process-level failures select exit code `3`, report once where possible, and run the same final cleanup path.
 - Logging remains best-effort and never prevents capture or shutdown.
 
 Current final process exit codes:
@@ -82,7 +84,7 @@ Current final process exit codes:
 | ---: | --- |
 | `0` | Normal tray `Exit` or Windows session shutdown |
 | `2` | Another ScreenCapHelper instance is active |
-| `3` | Fatal startup, clipboard, or unexpected process failure pending Phase 4 policy conversion |
+| `3` | Fatal startup or unhandled process failure |
 
 Selection success and ordinary cancellation are session outcomes and do not terminate the owner process.
 
@@ -146,7 +148,7 @@ A normal launch creates the tray icon without a startup balloon and waits for a 
 - A selection is restricted to the monitor containing the mouse pointer when that capture request starts. Cross-monitor rectangles are not supported.
 - Clipboard coordinates are local to that starting monitor, in physical pixels. They are not virtual-desktop coordinates, so `x` and `y` are never negative even when the monitor is left of or above the primary display.
 - The overlay shows the live desktop and does not freeze or capture image pixels.
-- Phase 4 still owns broad recoverable monitor/capture-start handling, recoverable clipboard-error policy, complete app-owned-dialog busy handling, and expanded final shutdown cleanup.
+- The process-level desktop suite still carries the one-shot contract and is intentionally deferred for resident conversion in Phase 5.
 - Publishing targets self-contained Windows x64 only. ARM64 and x86 packages are not produced.
 - The .NET single-file option bundles managed application content, but WPF requires native support DLLs beside `ScreenCapHelper.exe`; deploy the whole publish folder.
 - Focus loss, `Alt+Tab`, `Alt+F4`, unexpected close, right-click, `Esc`, and zero-area selections cancel intentionally and preserve the clipboard.
@@ -154,13 +156,14 @@ A normal launch creates the tray icon without a startup balloon and waits for a 
 
 ## Manual Smoke-Test Checklist
 
-The existing desktop suite still encodes the superseded one-shot exit contract and is scheduled for conversion in tray Phase 5. During Phase 3, use only safe visual checks and tray `Exit` for normal termination:
+The existing desktop suite still encodes the superseded one-shot exit contract and is scheduled for conversion in tray Phase 5. During Phase 4, use only safe visual checks and tray `Exit` for normal termination:
 
 1. Confirm the black-square icon and white outline remain readable in light and dark taskbar modes, and that the menu order and shortcut text are stable.
 2. Confirm left-click and double-click do nothing, right-click opens the standard menu, and tray `Capture` starts only after the menu closes.
 3. Confirm opening the tray menu during capture cancels the overlay and returns to idle, while `Exit` remains available.
 4. Where a controlled hotkey conflict is available, confirm the failure tooltip/balloon/manual Capture behavior and explicit retry transition.
-5. Repeat visual alignment and edge-placement checks on 125% scaling and monitors positioned right of, above, or below the primary when those configurations become available.
+5. Confirm tray `Exit` closes an active overlay or clipboard-error dialog immediately, preserves clipboard content for cancelled work, and removes the tray icon.
+6. Repeat visual alignment and edge-placement checks on 125% scaling and monitors positioned right of, above, or below the primary when those configurations become available.
 
 ## Historical One-Shot Validation
 

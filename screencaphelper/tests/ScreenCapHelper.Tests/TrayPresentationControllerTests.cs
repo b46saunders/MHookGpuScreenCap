@@ -154,6 +154,21 @@ public sealed class TrayPresentationControllerTests
         Assert.Equal(1, view.RestoreCalls);
     }
 
+    [Fact]
+    public void CaptureStartFailureUsesOneInformationalBalloon()
+    {
+        FakeTrayView view = new();
+        using TrayPresentationController controller = CreateController(
+            view,
+            () => ApplicationSessionState.Capturing);
+
+        controller.ShowCaptureStartFailure();
+
+        Assert.Equal(
+            TrayPresentationController.CaptureStartFailureNotification,
+            Assert.Single(view.Notifications));
+    }
+
     [Theory]
     [InlineData(MouseButtons.Left, 1, false)]
     [InlineData(MouseButtons.Left, 2, false)]

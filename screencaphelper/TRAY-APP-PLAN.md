@@ -265,7 +265,7 @@ Do not describe planned work as completed work.
 | 1. Resident lifetime and reusable capture orchestration | Complete | Debug/Release unit: 70 passed | Approved 2026-06-15 |
 | 2. Hidden message window and global hotkey | Complete | Debug/Release unit: 86 passed | Approved 2026-06-15 |
 | 3. Tray UI, icon, notifications, and Explorer recovery | Complete | Debug/Release unit: 102 passed | Approved 2026-06-15 |
-| 4. Recoverable errors and final shutdown | In progress | Pending | Pending |
+| 4. Recoverable errors and final shutdown | Complete | Debug/Release unit: 114 passed | Approved 2026-06-15 |
 | 5. Unit and desktop integration test conversion | Not started | Pending | Pending |
 | 6. Publishing, documentation, and final validation | Not started | Pending | Pending |
 
@@ -400,6 +400,22 @@ Phase gate:
 
 - Controlled runtime probes cover success, all cancellations, recoverable capture-start failure, clipboard exhaustion, hotkey registration failure/retry, duplicate launch, normal exit, session shutdown where feasible, and fatal startup handling.
 - Full Debug/Release unit suite passes with zero warnings/errors.
+
+Phase 4 implementation notes (2026-06-15):
+
+- Converted monitor discovery and overlay startup failures into recoverable capture outcomes. Failures are logged, request one non-blocking tray balloon, clean overlay and cancellation state, and return to idle without selecting a process exit code.
+- Added a closeable app-owned WPF error dialog for exhausted clipboard retries. The dialog retains the uncopied JSON, keeps the application in `ReportingError`, rejects capture requests while open, preserves the prior clipboard, and returns to idle only after reporting and cleanup complete.
+- Added cancellation-aware clipboard completion and terminal-event claiming so duplicate completion/cancellation events, shutdown during retry, and shutdown during error reporting cannot restore idle or admit another capture after `Exiting` begins.
+- Added an ordered idempotent final-cleanup coordinator. Tray `Exit` and Windows session ending enter `Exiting`, cancel active capture work, close app-owned UI where possible, clean the overlay, remove exception handlers, unregister the hotkey, dispose the tray and hidden message window, flush logging, release the mutex, and exit `0` without confirmation.
+- Cleanup failures are best effort and independently reported through Serilog and debugger output where available. Hotkey, tray, message-window, dialog, overlay, logging, mutex, and WPF shutdown failures do not obstruct later cleanup or the selected final exit code.
+- Preserved silent duplicate exit `2` and fatal startup/unhandled exit `3`; added a shared tested exit-code contract. Logging still rotates once at process startup and remains open across recoverable capture sessions.
+- Added focused unit coverage for recoverable start failure, one-dialog clipboard reporting lifecycle, busy rejection, Exit from idle/capturing/reporting-error, shutdown races, double terminal events, cleanup ordering/idempotence/failure continuation, tray notification, and stable final exit codes.
+- Updated `App.xaml.cs`, capture/tray lifecycle controllers, `README.md`, and historical `PLAN.md`; added exit-code, recoverable-error, closeable-dialog, and final-cleanup components plus focused tests. No desktop-test files, root solution/project files, publishing files, or unrelated paths were changed.
+- Verification ran sequentially from `screencaphelper`: restore succeeded; Debug and Release builds each completed with 0 warnings and 0 errors; focused Debug and Release unit runs each passed 114, failed 0, skipped 0; `git diff --check` passed.
+- Runtime/manual evidence was limited to deterministic unit-level lifecycle, cleanup, and race coverage because desktop-global automation is explicitly deferred. The existing Phase 3 interactive evidence still covers tray presentation and unchanged monitor/selection behavior.
+- Deliberately deferred Phase 5+ work: conversion or execution of `ScreenCapHelper.DesktopTests`, Windows UI Automation of the real tray menu, repeated resident-process desktop workflows, publishing, and final documentation overhaul.
+- Residual risk is real Windows behavior while closing the app-owned modal dialog, session-ending delivery during native/clipboard activity, notification suppression, and cleanup failures in concrete Win32/WinForms/WPF resources. These paths have testable-controller coverage but were not driven with desktop-global automation in Phase 4.
+- User approved Phase 4 on 2026-06-15. The resulting implementation commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ## Phase 5: Unit And Desktop Integration Test Conversion
 

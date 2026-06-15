@@ -12,6 +12,8 @@ internal sealed class TrayPresentationController : IDisposable
     internal const string RetrySuccessNotification = "Ctrl+Alt+P is now active";
     internal const string RetryFailureNotification =
         "Ctrl+Alt+P is still unavailable. Tray Capture remains available.";
+    internal const string CaptureStartFailureNotification =
+        "Could not start screen selection. ScreenCapHelper is still running.";
 
     private readonly ITrayView view;
     private readonly Func<ApplicationSessionState> getSessionState;
@@ -64,6 +66,11 @@ internal sealed class TrayPresentationController : IDisposable
     internal void RestoreAfterShellRestart()
     {
         view.RestoreAfterShellRestart();
+    }
+
+    internal void ShowCaptureStartFailure()
+    {
+        view.ShowInformation(CaptureStartFailureNotification);
     }
 
     public void Dispose()

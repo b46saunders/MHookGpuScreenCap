@@ -18,11 +18,11 @@ namespace ScreenCapHelper;
 public partial class App : WpfApplication
 {
     private const string InstanceMutexName = "Local\\ScreenCapHelper.SelectionOverlay";
-    private const int NormalExitCode = 0;
-    private const int SecondInstanceExitCode = 2;
-    private const int FailureExitCode = 3;
-
     private readonly ApplicationTerminationGate terminationGate = new();
+    private readonly IApplicationErrorDialogService errorDialog = new WpfApplicationErrorDialogService();
+    private readonly FinalCleanupCoordinator finalCleanup;
+    private CancellationTokenSource? captureCancellation;
+    private CaptureFailureController? captureFailureController;
     private CaptureSessionCoordinator? sessionCoordinator;
     private GlobalHotKeyService? hotKeyService;
     private SingleInstanceMutex? instanceMutex;
@@ -31,7 +31,12 @@ public partial class App : WpfApplication
     private SelectionWindow? selectionWindow;
     private TrayPresentationController? trayController;
     private bool exceptionHandlersInstalled;
-    private bool cleanupCompleted;
+
+    public App()
+    {
+        finalCleanup = new FinalCleanupCoordinator(
+            (exception, message) => TryLogError(exception, message));
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -54,7 +59,7 @@ public partial class App : WpfApplication
             if (instanceMutex is null)
             {
                 Log.Information("Another ScreenCapHelper instance is already active");
-                TryTerminate(SecondInstanceExitCode);
+                TryTerminate(ApplicationExitCodes.DuplicateInstance);
                 return;
             }
 
@@ -66,7 +71,7 @@ public partial class App : WpfApplication
                     trayController?.IsMenuOpen != true,
                 action => Dispatcher.BeginInvoke(action, DispatcherPriority.Input),
                 RequestCapture,
-                () => TryTerminate(NormalExitCode),
+                () => TryTerminate(ApplicationExitCodes.Normal),
                 taskbarCreatedMessage,
                 () => trayController?.RestoreAfterShellRestart());
             messageWindow = new NativeControlMessageWindow(ProcessControlMessage);
@@ -75,7 +80,14 @@ public partial class App : WpfApplication
                 () => sessionCoordinator.State,
                 RequestCapture,
                 RetryHotKeyRegistration,
-                () => TryTerminate(NormalExitCode));
+                () => TryTerminate(ApplicationExitCodes.Normal));
+            captureFailureController = new CaptureFailureController(
+                sessionCoordinator,
+                CleanupCaptureResources,
+                () => trayController?.SessionStateChanged(),
+                () => trayController?.ShowCaptureStartFailure(),
+                errorDialog,
+                (exception, message) => TryLogError(exception, message));
             hotKeyService = new GlobalHotKeyService(
                 messageWindow.Handle,
                 new GlobalHotKeyNativeApi());
@@ -145,6 +157,7 @@ public partial class App : WpfApplication
         }
 
         trayController?.SessionStateChanged();
+        captureCancellation = new CancellationTokenSource();
 
         try
         {
@@ -168,15 +181,18 @@ public partial class App : WpfApplication
         }
         catch (Exception exception)
         {
-            TryTerminateFailure(
-                "Could not start screen selection.",
-                exception,
-                "ScreenCapHelper capture startup failed");
+            TryLogError(exception, "ScreenCapHelper capture startup failed");
+            captureFailureController?.RecoverCaptureStartFailure();
         }
     }
 
     private async void HandleSelectionCompleted(object? sender, SelectionCompletedEventArgs args)
     {
+        if (sessionCoordinator?.TryClaimCaptureTerminal() != true)
+        {
+            return;
+        }
+
         string json = SelectionJsonSerializer.Serialize(args.Selection);
 
         try
@@ -189,7 +205,8 @@ public partial class App : WpfApplication
                 args.Selection.Height);
 
             ClipboardWriter clipboardWriter = new(Dispatcher);
-            ClipboardRetryResult result = await clipboardWriter.WriteTextAsync(json);
+            CancellationToken cancellationToken = captureCancellation?.Token ?? CancellationToken.None;
+            ClipboardRetryResult result = await clipboardWriter.WriteTextAsync(json, cancellationToken);
             if (result.Succeeded)
             {
                 Log.Information("Clipboard write succeeded after {Attempts} attempt(s)", result.Attempts);
@@ -197,12 +214,17 @@ public partial class App : WpfApplication
                 return;
             }
 
-            TryTerminateFailure(
-                $"Could not copy the selection to the clipboard.\n\n{json}",
+            TryLogError(
                 result.LastException,
                 "Clipboard write failed after {Attempts} attempt(s). JSON: {ClipboardJson}",
                 result.Attempts,
                 json);
+            captureFailureController?.ReportClipboardFailure(
+                $"Could not copy the selection to the clipboard.\n\n{json}");
+        }
+        catch (OperationCanceledException) when (
+            sessionCoordinator?.State == ApplicationSessionState.Exiting)
+        {
         }
         catch (Exception exception)
         {
@@ -215,14 +237,37 @@ public partial class App : WpfApplication
 
     private void HandleSelectionCancelled(object? sender, SelectionCancelledEventArgs args)
     {
+        if (sessionCoordinator?.TryClaimCaptureTerminal() != true)
+        {
+            return;
+        }
+
         Log.Information("Selection cancelled: {Reason}", args.Reason);
         Dispatcher.BeginInvoke(CompleteCaptureSession, DispatcherPriority.Send);
     }
 
     private void CompleteCaptureSession()
     {
-        sessionCoordinator?.CompleteCapture(CleanupSelectionWindow);
-        trayController?.SessionStateChanged();
+        if (sessionCoordinator?.TryCompleteCapture(CleanupCaptureResources) == true)
+        {
+            trayController?.SessionStateChanged();
+        }
+    }
+
+    private void CleanupCaptureResources()
+    {
+        CleanupSelectionWindow();
+        CancellationTokenSource? cancellation = captureCancellation;
+        captureCancellation = null;
+
+        try
+        {
+            cancellation?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            TryLogError(exception, "Capture cancellation resource cleanup failed");
+        }
     }
 
     private void CleanupSelectionWindow()
@@ -233,11 +278,19 @@ public partial class App : WpfApplication
             return;
         }
 
-        window.SelectionCompleted -= HandleSelectionCompleted;
-        window.SelectionCancelled -= HandleSelectionCancelled;
-        window.ReleaseMouseCapture();
-        window.CloseForSessionCleanup();
         selectionWindow = null;
+
+        try
+        {
+            window.SelectionCompleted -= HandleSelectionCompleted;
+            window.SelectionCancelled -= HandleSelectionCancelled;
+            window.ReleaseMouseCapture();
+            window.CloseForSessionCleanup();
+        }
+        catch (Exception exception)
+        {
+            TryLogError(exception, "Selection overlay cleanup failed");
+        }
     }
 
     private void InstallExceptionHandlers()
@@ -299,13 +352,13 @@ public partial class App : WpfApplication
         string logMessageTemplate,
         params object?[] logPropertyValues)
     {
-        if (!terminationGate.TrySelect(FailureExitCode))
+        if (!terminationGate.TrySelect(ApplicationExitCodes.FatalFailure))
         {
             return;
         }
 
         TryLogError(exception, logMessageTemplate, logPropertyValues);
-        RunTerminationOnDispatcher(FailureExitCode, dialogMessage);
+        RunTerminationOnDispatcher(ApplicationExitCodes.FatalFailure, dialogMessage);
     }
 
     private void TryTerminate(int exitCode)
@@ -339,45 +392,34 @@ public partial class App : WpfApplication
         catch (Exception exception)
         {
             Debug.WriteLine($"ScreenCapHelper dispatcher cleanup failed: {exception}");
-            CompleteNonUiCleanup(exitCode);
+            try
+            {
+                CompleteTermination(exitCode, null);
+            }
+            finally
+            {
+                Environment.Exit(exitCode);
+            }
         }
     }
 
     private void CompleteTermination(int exitCode, string? dialogMessage)
     {
-        if (cleanupCompleted)
+        if (!finalCleanup.Run(
+            new FinalCleanupStep("Application state cleanup failed", BeginFinalExit),
+            new FinalCleanupStep("Capture cancellation failed", CancelActiveCapture),
+            new FinalCleanupStep("Application-owned dialog cleanup failed", errorDialog.Close),
+            new FinalCleanupStep("Selection overlay cleanup failed", CleanupCaptureResources),
+            new FinalCleanupStep("Exception-handler cleanup failed", RemoveExceptionHandlers),
+            new FinalCleanupStep("Global hotkey cleanup failed", ReleaseHotKey),
+            new FinalCleanupStep("Tray cleanup failed", ReleaseTray),
+            new FinalCleanupStep("Native control message window cleanup failed", ReleaseMessageWindow),
+            new FinalCleanupStep("Failure dialog could not be displayed", () => TryShowFailureDialog(dialogMessage)),
+            new FinalCleanupStep("Logging shutdown failed", () => TryCloseLogging(exitCode)),
+            new FinalCleanupStep("Mutex cleanup failed", ReleaseMutex)))
         {
             return;
         }
-
-        cleanupCompleted = true;
-        _ = sessionCoordinator?.BeginExit();
-
-        try
-        {
-            if (dialogMessage is not null)
-            {
-                TryShowFailureDialog(dialogMessage);
-            }
-
-            CleanupSelectionWindow();
-        }
-        catch (Exception exception)
-        {
-            TryLogError(exception, "Selection overlay cleanup failed");
-        }
-        finally
-        {
-            selectionWindow = null;
-        }
-
-        CompleteNonUiCleanup(exitCode);
-    }
-
-    private void CompleteNonUiCleanup(int exitCode)
-    {
-        cleanupCompleted = true;
-        ReleaseNonUiResources(exitCode);
 
         try
         {
@@ -389,77 +431,62 @@ public partial class App : WpfApplication
         }
     }
 
-    private void ReleaseNonUiResources(int exitCode)
+    private void BeginFinalExit()
     {
-        RemoveExceptionHandlers();
-        ReleaseNativeControlSurface();
-        TryCloseLogging(exitCode);
+        _ = sessionCoordinator?.BeginExit();
+        trayController?.SessionStateChanged();
+    }
+
+    private void CancelActiveCapture()
+    {
+        captureCancellation?.Cancel();
+    }
+
+    private void ReleaseHotKey()
+    {
+        GlobalHotKeyService? currentHotKeyService = hotKeyService;
+        hotKeyService = null;
+        if (currentHotKeyService is null)
+        {
+            return;
+        }
 
         try
         {
-            instanceMutex?.Dispose();
-        }
-        catch (Exception exception)
-        {
-            Debug.WriteLine($"ScreenCapHelper mutex cleanup failed: {exception}");
+            HotKeyNativeCallResult result = currentHotKeyService.ReleaseRegistration();
+            if (!result.Succeeded)
+            {
+                Log.Warning(
+                    "Could not unregister Ctrl+Alt+P global hotkey. Win32 error: {ErrorCode}",
+                    result.ErrorCode);
+            }
         }
         finally
         {
-            instanceMutex = null;
+            currentHotKeyService.Dispose();
         }
     }
 
-    private void ReleaseNativeControlSurface()
+    private void ReleaseTray()
     {
         TrayPresentationController? currentTrayController = trayController;
         trayController = null;
+        currentTrayController?.Dispose();
+    }
 
-        try
-        {
-            currentTrayController?.Dispose();
-        }
-        catch (Exception exception)
-        {
-            TryLogError(exception, "Tray cleanup failed");
-        }
-
-        GlobalHotKeyService? currentHotKeyService = hotKeyService;
-        hotKeyService = null;
-
-        if (currentHotKeyService is not null)
-        {
-            try
-            {
-                HotKeyNativeCallResult result = currentHotKeyService.ReleaseRegistration();
-                if (!result.Succeeded)
-                {
-                    Log.Warning(
-                        "Could not unregister Ctrl+Alt+P global hotkey. Win32 error: {ErrorCode}",
-                        result.ErrorCode);
-                }
-            }
-            catch (Exception exception)
-            {
-                TryLogError(exception, "Global hotkey cleanup failed");
-            }
-            finally
-            {
-                currentHotKeyService.Dispose();
-            }
-        }
-
+    private void ReleaseMessageWindow()
+    {
         NativeControlMessageWindow? currentMessageWindow = messageWindow;
         messageWindow = null;
         messageController = null;
+        currentMessageWindow?.Dispose();
+    }
 
-        try
-        {
-            currentMessageWindow?.Dispose();
-        }
-        catch (Exception exception)
-        {
-            TryLogError(exception, "Native control message window cleanup failed");
-        }
+    private void ReleaseMutex()
+    {
+        SingleInstanceMutex? currentMutex = instanceMutex;
+        instanceMutex = null;
+        currentMutex?.Dispose();
     }
 
     private static System.Drawing.Icon LoadApplicationIcon()
@@ -473,27 +500,16 @@ public partial class App : WpfApplication
         return (System.Drawing.Icon)icon.Clone();
     }
 
-    private void TryShowFailureDialog(string message)
+    private void TryShowFailureDialog(string? message)
     {
+        if (message is null)
+        {
+            return;
+        }
+
         try
         {
-            if (selectionWindow is null)
-            {
-                MessageBox.Show(
-                    message,
-                    "ScreenCapHelper",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
-            else
-            {
-                MessageBox.Show(
-                    selectionWindow,
-                    message,
-                    "ScreenCapHelper",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
+            errorDialog.Show(message);
         }
         catch (Exception exception)
         {
@@ -506,6 +522,8 @@ public partial class App : WpfApplication
         string messageTemplate,
         params object?[] propertyValues)
     {
+        Debug.WriteLine($"ScreenCapHelper error: {messageTemplate} {exception}");
+
         try
         {
             Log.Error(exception, messageTemplate, propertyValues);
@@ -531,12 +549,18 @@ public partial class App : WpfApplication
 
     protected override void OnExit(ExitEventArgs e)
     {
-        if (!cleanupCompleted)
-        {
-            cleanupCompleted = true;
-            _ = sessionCoordinator?.BeginExit();
-            ReleaseNonUiResources(terminationGate.SelectedExitCode ?? e.ApplicationExitCode);
-        }
+        int exitCode = terminationGate.SelectedExitCode ?? e.ApplicationExitCode;
+        _ = finalCleanup.Run(
+            new FinalCleanupStep("Application state cleanup failed", BeginFinalExit),
+            new FinalCleanupStep("Capture cancellation failed", CancelActiveCapture),
+            new FinalCleanupStep("Application-owned dialog cleanup failed", errorDialog.Close),
+            new FinalCleanupStep("Selection overlay cleanup failed", CleanupCaptureResources),
+            new FinalCleanupStep("Exception-handler cleanup failed", RemoveExceptionHandlers),
+            new FinalCleanupStep("Global hotkey cleanup failed", ReleaseHotKey),
+            new FinalCleanupStep("Tray cleanup failed", ReleaseTray),
+            new FinalCleanupStep("Native control message window cleanup failed", ReleaseMessageWindow),
+            new FinalCleanupStep("Logging shutdown failed", () => TryCloseLogging(exitCode)),
+            new FinalCleanupStep("Mutex cleanup failed", ReleaseMutex));
 
         base.OnExit(e);
     }
@@ -544,7 +568,7 @@ public partial class App : WpfApplication
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         e.Cancel = false;
-        TryTerminate(NormalExitCode);
+        TryTerminate(ApplicationExitCodes.Normal);
         base.OnSessionEnding(e);
     }
 }

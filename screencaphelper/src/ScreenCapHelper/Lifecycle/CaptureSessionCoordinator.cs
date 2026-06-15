@@ -3,6 +3,7 @@ namespace ScreenCapHelper.Lifecycle;
 internal sealed class CaptureSessionCoordinator(Action verifyAccess)
 {
     private readonly Action verifyAccess = verifyAccess ?? throw new ArgumentNullException(nameof(verifyAccess));
+    private bool terminalClaimed;
 
     internal ApplicationSessionState State { get; private set; } = ApplicationSessionState.Starting;
 
@@ -21,29 +22,72 @@ internal sealed class CaptureSessionCoordinator(Action verifyAccess)
         }
 
         State = ApplicationSessionState.Capturing;
+        terminalClaimed = false;
         return true;
     }
 
-    internal void CompleteCapture(Action cleanup)
+    internal bool TryClaimCaptureTerminal()
     {
-        ArgumentNullException.ThrowIfNull(cleanup);
-        VerifyState(ApplicationSessionState.Capturing);
-        cleanup();
-        State = ApplicationSessionState.Idle;
+        verifyAccess();
+        if (State != ApplicationSessionState.Capturing || terminalClaimed)
+        {
+            return false;
+        }
+
+        terminalClaimed = true;
+        return true;
     }
 
-    internal void BeginErrorReport()
+    internal bool TryCompleteCapture(Action cleanup)
     {
-        VerifyState(ApplicationSessionState.Capturing);
+        ArgumentNullException.ThrowIfNull(cleanup);
+        verifyAccess();
+        if (State != ApplicationSessionState.Capturing)
+        {
+            return false;
+        }
+
+        cleanup();
+        if (State != ApplicationSessionState.Capturing)
+        {
+            return false;
+        }
+
+        State = ApplicationSessionState.Idle;
+        terminalClaimed = false;
+        return true;
+    }
+
+    internal bool TryBeginErrorReport()
+    {
+        verifyAccess();
+        if (State != ApplicationSessionState.Capturing)
+        {
+            return false;
+        }
+
         State = ApplicationSessionState.ReportingError;
+        return true;
     }
 
-    internal void CompleteErrorReport(Action cleanup)
+    internal bool TryCompleteErrorReport(Action cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
-        VerifyState(ApplicationSessionState.ReportingError);
+        verifyAccess();
+        if (State != ApplicationSessionState.ReportingError)
+        {
+            return false;
+        }
+
         cleanup();
+        if (State != ApplicationSessionState.ReportingError)
+        {
+            return false;
+        }
+
         State = ApplicationSessionState.Idle;
+        terminalClaimed = false;
+        return true;
     }
 
     internal bool BeginExit()
