@@ -1,6 +1,6 @@
 # ScreenCapHelper Original One-Shot Plan
 
-> Historical baseline: this document records the completed launch-and-exit implementation. `TRAY-APP-PLAN.md` is now the source of truth for the resident tray conversion. Tray Phases 1 through 4 supersede the one-shot lifecycle with reusable capture sessions, hidden hotkey/message infrastructure, tray presentation and shell recovery, recoverable capture/clipboard failures, app-owned error-dialog busy state, and ordered idempotent final shutdown. Desktop-suite conversion remains Phase 5 work.
+> Historical baseline: this document records the completed launch-and-exit implementation. `TRAY-APP-PLAN.md` is now the source of truth for the resident tray conversion. Tray Phases 1 through 5 supersede the one-shot lifecycle and convert the desktop suite to reusable resident sessions, real hotkey/tray capture, and UI Automation tray exit. Interactive Phase 5 execution remains pending on an unlocked exclusive desktop.
 
 ## Purpose
 

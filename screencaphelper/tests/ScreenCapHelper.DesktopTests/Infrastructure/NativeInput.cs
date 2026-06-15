@@ -9,6 +9,8 @@ internal static class NativeInput
     internal const ushort Tab = 0x09;
     internal const ushort Alt = 0x12;
     internal const ushort LetterA = 0x41;
+    internal const ushort LetterP = 0x50;
+    internal const ushort Control = 0x11;
 
     internal static void KeyPress(ushort key)
     {
@@ -18,6 +20,13 @@ internal static class NativeInput
     internal static void KeyChord(ushort modifier, ushort key)
     {
         Send(Keyboard(modifier, false), Keyboard(key, false), Keyboard(key, true), Keyboard(modifier, true));
+    }
+
+    internal static void KeyChord(ushort firstModifier, ushort secondModifier, ushort key)
+    {
+        Send(
+            Keyboard(firstModifier, false), Keyboard(secondModifier, false), Keyboard(key, false),
+            Keyboard(key, true), Keyboard(secondModifier, true), Keyboard(firstModifier, true));
     }
 
     internal static void MouseClick(MouseButton button)

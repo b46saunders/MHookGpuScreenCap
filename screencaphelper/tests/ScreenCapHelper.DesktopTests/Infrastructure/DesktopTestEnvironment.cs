@@ -4,8 +4,10 @@ namespace ScreenCapHelper.DesktopTests.Infrastructure;
 
 public sealed class DesktopTestEnvironment : IAsyncLifetime
 {
+    private readonly List<ScreenCapHelperProcess> launchedProcesses = [];
     private NativePoint originalCursor;
     private IntPtr originalForeground;
+    private bool desktopStateCaptured;
 
     internal string SolutionDirectory { get; private set; } = string.Empty;
 
@@ -39,7 +41,6 @@ public sealed class DesktopTestEnvironment : IAsyncLifetime
             throw new FileNotFoundException("Build ScreenCapHelper in Release before running desktop tests.", ExecutablePath);
         }
 
-        KillSuiteProcesses();
         originalCursor = NativeWindows.GetCursorPosition();
         originalForeground = NativeWindows.GetForeground();
         Monitors = NativeWindows.GetMonitors();
@@ -48,22 +49,38 @@ public sealed class DesktopTestEnvironment : IAsyncLifetime
             throw new InvalidOperationException("No attached monitors were found.");
         }
 
+        desktopStateCaptured = true;
+
         return Task.CompletedTask;
     }
 
-    public Task DisposeAsync()
+    public async Task DisposeAsync()
     {
-        KillSuiteProcesses();
+        foreach (ScreenCapHelperProcess process in launchedProcesses)
+        {
+            await process.DisposeAsync();
+        }
+
+        launchedProcesses.Clear();
+        if (!desktopStateCaptured)
+        {
+            return;
+        }
+
         NativeWindows.SetCursorPosition(originalCursor.X, originalCursor.Y);
         if (originalForeground != IntPtr.Zero)
         {
             _ = NativeWindows.TryActivate(originalForeground);
         }
 
-        return Task.CompletedTask;
     }
 
-    internal ScreenCapHelperProcess Launch() => ScreenCapHelperProcess.Start(ExecutablePath);
+    internal ScreenCapHelperProcess Launch()
+    {
+        ScreenCapHelperProcess process = ScreenCapHelperProcess.Start(ExecutablePath);
+        launchedProcesses.Add(process);
+        return process;
+    }
 
     internal MonitorInfo PrimaryMonitor => Monitors.Single(monitor => monitor.Primary);
 
@@ -72,18 +89,7 @@ public sealed class DesktopTestEnvironment : IAsyncLifetime
 
     internal void AssertClean()
     {
-        Process[] processes = Process.GetProcessesByName("ScreenCapHelper");
-        try
-        {
-            Assert.Empty(processes);
-        }
-        finally
-        {
-            foreach (Process process in processes)
-            {
-                process.Dispose();
-            }
-        }
+        Assert.DoesNotContain(launchedProcesses, process => !process.HasExited);
     }
 
     private static string FindSolutionDirectory(string start)
@@ -102,23 +108,6 @@ public sealed class DesktopTestEnvironment : IAsyncLifetime
         throw new DirectoryNotFoundException($"Could not locate ScreenCapHelper.sln from {start}.");
     }
 
-    private static void KillSuiteProcesses()
-    {
-        foreach (Process process in Process.GetProcessesByName("ScreenCapHelper"))
-        {
-            using (process)
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                    process.WaitForExit(5000);
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
-        }
-    }
 }
 
 [CollectionDefinition(Name)]

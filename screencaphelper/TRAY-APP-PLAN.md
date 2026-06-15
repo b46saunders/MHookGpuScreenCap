@@ -266,7 +266,7 @@ Do not describe planned work as completed work.
 | 2. Hidden message window and global hotkey | Complete | Debug/Release unit: 86 passed | Approved 2026-06-15 |
 | 3. Tray UI, icon, notifications, and Explorer recovery | Complete | Debug/Release unit: 102 passed | Approved 2026-06-15 |
 | 4. Recoverable errors and final shutdown | Complete | Debug/Release unit: 114 passed | Approved 2026-06-15 |
-| 5. Unit and desktop integration test conversion | Not started | Pending | Pending |
+| 5. Unit and desktop integration test conversion | Complete | Release build: 0 warnings/errors; unit: 114 passed; desktop blocked by host cursor access | Approved 2026-06-15 |
 | 6. Publishing, documentation, and final validation | Not started | Pending | Pending |
 
 Allowed statuses: `Not started`, `In progress`, `Blocked`, `Awaiting approval`, and `Complete`.
@@ -438,6 +438,17 @@ Phase gate:
 - Release build and unit suite pass.
 - Desktop integration suite passes in an unlocked exclusive interactive session, with hardware-dependent capabilities reported as explicit skips.
 - At least one test proves multiple captures and final tray exit in a single process.
+
+Phase 5 implementation notes (2026-06-15):
+
+- Converted the desktop harness from launch-immediately-capture to resident startup. Capture helpers now drive the real fixed `Ctrl+Alt+P` hotkey or invoke tray `Capture`, wait for overlay cleanup without process termination, and shut down successful fixtures through tray `Exit`.
+- Added Windows UI Automation notification-area discovery and menu invocation for `Capture` and `Exit`. Added one lifecycle test that performs hotkey success, tray cancellation, another hotkey success, and final tray exit in one Release process while asserting liveness and clipboard state between cycles.
+- Updated success, cancellation, clipboard contention, mutex reacquisition, logging, monitor, DPI, geometry, JSON, no-console, and startup-failure workflows for final resident exit code `0`; duplicate and fatal startup assertions remain `2` and `3`.
+- Fixture cleanup now retains only test-launched process objects and can force-terminate only those PIDs after a failed fixture. It no longer enumerates or kills every process named `ScreenCapHelper`; pointer and foreground restoration occur only after initialization captured them.
+- Required restore passed after scoped permission was granted for the sandbox-denied user NuGet configuration. Release solution build passed with 0 warnings and 0 errors; the focused Release unit suite passed 114, failed 0, skipped 0; `git diff --check` passed.
+- The desktop run could not reach application launch in this restricted host because `GetPhysicalCursorPos` returned Win32 access denied during fixture initialization. The attempted run reported the existing hardware capability skips, but its remaining cases were environment failures rather than product assertions. Both required unlocked-exclusive desktop runs therefore remain pending and no pass count is claimed.
+- No Explorer restart, publishing, Phase 6 work, staging, commit, or changes to the pre-existing `.idea` and `runtime-deps` paths were performed.
+- User approved Phase 5 and requested its commit on 2026-06-15. The resulting implementation commit hash is reported in the session record because a commit cannot contain its own hash.
 
 ## Phase 6: Publishing, Documentation, And Final Validation
 

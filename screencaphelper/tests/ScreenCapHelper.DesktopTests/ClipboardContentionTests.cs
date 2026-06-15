@@ -20,11 +20,12 @@ public sealed class ClipboardContentionTests(DesktopTestEnvironment environment)
                 _ = await logs.WaitForActiveContainsAsync("Clipboard write attempt 2 of 5", TimeSpan.FromSeconds(4));
             }
 
-            Assert.Equal(0, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
             Assert.Equal(Json(100, 100, 80, 60), ClipboardScope.GetText());
             string log = await logs.WaitForActiveContainsAsync("Clipboard write succeeded after", TimeSpan.FromSeconds(3));
             Assert.Contains("Clipboard write attempt 2 of 5", log, StringComparison.Ordinal);
             Assert.Contains("Clipboard write succeeded after", log, StringComparison.Ordinal);
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
     }
 
@@ -51,7 +52,9 @@ public sealed class ClipboardContentionTests(DesktopTestEnvironment environment)
 
             Assert.Equal(sentinel, ClipboardScope.GetText());
             DialogProbe.Dismiss(dialog);
-            Assert.Equal(3, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
+            Assert.False(process.HasExited);
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
 
         Environment.AssertClean();

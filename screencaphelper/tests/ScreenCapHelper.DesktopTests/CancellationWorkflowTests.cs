@@ -35,8 +35,10 @@ public sealed class CancellationWorkflowTests(DesktopTestEnvironment environment
                     throw new ArgumentOutOfRangeException(nameof(method));
             }
 
-            Assert.Equal(1, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
+            Assert.False(process.HasExited);
             Assert.Equal(sentinel, ClipboardScope.GetText());
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
 
         Environment.AssertClean();
@@ -57,8 +59,9 @@ public sealed class CancellationWorkflowTests(DesktopTestEnvironment environment
             Assert.False(process.HasExited);
 
             NativeInput.Drag(DesktopTestEnvironment.Inset(monitor, 100, 100), DesktopTestEnvironment.Inset(monitor, 160, 140));
-            Assert.Equal(0, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
             Assert.Equal(Json(100, 100, 60, 40), ClipboardScope.GetText());
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
     }
 }

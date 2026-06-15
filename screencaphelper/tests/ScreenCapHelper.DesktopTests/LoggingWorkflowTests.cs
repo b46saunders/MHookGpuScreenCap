@@ -15,7 +15,8 @@ public sealed class LoggingWorkflowTests(DesktopTestEnvironment environment) : D
         await using (cancelled)
         {
             NativeInput.KeyPress(NativeInput.Escape);
-            Assert.Equal(1, await cancelled.WaitForExitAsync());
+            await cancelled.WaitForNoOverlayAsync();
+            Assert.Equal(0, await cancelled.ExitThroughTrayAsync());
         }
 
         string cancellationLog = await logs.WaitForActiveContainsAsync("Selection cancelled: \"Escape\"");
@@ -23,14 +24,15 @@ public sealed class LoggingWorkflowTests(DesktopTestEnvironment environment) : D
         Assert.Contains("physical bounds", cancellationLog, StringComparison.Ordinal);
         Assert.Contains("DPI", cancellationLog, StringComparison.Ordinal);
         Assert.Contains("Selection cancelled: \"Escape\"", cancellationLog, StringComparison.Ordinal);
-        Assert.Contains("shutting down with exit code 1", cancellationLog, StringComparison.Ordinal);
+        Assert.Contains("shutting down with exit code 0", cancellationLog, StringComparison.Ordinal);
 
         using ClipboardScope clipboard = new($"desktop-logging-{Guid.NewGuid():N}");
         (ScreenCapHelperProcess succeeded, _) = await LaunchOnAsync(monitor);
         await using (succeeded)
         {
             NativeInput.Drag(DesktopTestEnvironment.Inset(monitor, 100, 100), DesktopTestEnvironment.Inset(monitor, 180, 160));
-            Assert.Equal(0, await succeeded.WaitForExitAsync());
+            await succeeded.WaitForNoOverlayAsync();
+            Assert.Equal(0, await succeeded.ExitThroughTrayAsync());
         }
 
         logs.AssertSingleTimestampedArchive();
@@ -71,7 +73,8 @@ public sealed class LoggingWorkflowTests(DesktopTestEnvironment environment) : D
             await NativeWindows.WaitForForegroundAsync(overlay.Handle);
             AssertNoConsoleOrDialog(process);
             NativeInput.KeyPress(NativeInput.Escape);
-            Assert.Equal(1, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
             Assert.DoesNotContain(process.Windows(), window => window.ClassName == "#32770");
         }
         finally

@@ -25,8 +25,10 @@ public sealed class CaptureWorkflowTests(DesktopTestEnvironment environment) : D
         {
             AssertNoConsoleOrDialog(process);
             NativeInput.Drag(DesktopTestEnvironment.Inset(monitor, startX, startY), DesktopTestEnvironment.Inset(monitor, endX, endY));
-            Assert.Equal(0, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
+            Assert.False(process.HasExited);
             Assert.Equal(Json(Math.Min(startX, endX), Math.Min(startY, endY), Math.Abs(endX - startX), Math.Abs(endY - startY)), ClipboardScope.GetText());
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
 
         Environment.AssertClean();
@@ -41,8 +43,9 @@ public sealed class CaptureWorkflowTests(DesktopTestEnvironment environment) : D
         await using (process)
         {
             NativeInput.Drag(DesktopTestEnvironment.Inset(monitor, 100, 100), DesktopTestEnvironment.Inset(monitor, 101, 101));
-            Assert.Equal(0, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
             Assert.Equal(Json(100, 100, 1, 1), ClipboardScope.GetText());
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
     }
 
@@ -87,8 +90,9 @@ public sealed class CaptureWorkflowTests(DesktopTestEnvironment environment) : D
         await using (process)
         {
             NativeInput.Drag(start, end);
-            Assert.Equal(0, await process.WaitForExitAsync());
+            await process.WaitForNoOverlayAsync();
             Assert.Equal(expected, ClipboardScope.GetText());
+            Assert.Equal(0, await process.ExitThroughTrayAsync());
         }
     }
 
@@ -107,8 +111,9 @@ public sealed class CaptureWorkflowTests(DesktopTestEnvironment environment) : D
                 NativeWindows.SetCursorPosition(start.X, start.Y);
                 Assert.Equal(start, NativeWindows.GetCursorPosition());
                 NativeInput.Drag(start, end);
-                Assert.Equal(0, await process.WaitForExitAsync());
+                await process.WaitForNoOverlayAsync();
                 Assert.Equal(Json(80, 70, 60, 40), ClipboardScope.GetText());
+                Assert.Equal(0, await process.ExitThroughTrayAsync());
             }
         }
     }

@@ -4,7 +4,7 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-The current tray implementation described by `TRAY-APP-PLAN.md` implements Phase 4. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful, cancelled, and recoverably failed sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
+The current tray implementation described by `TRAY-APP-PLAN.md` implements Phase 5 pending interactive approval. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful, cancelled, and recoverably failed sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
 
 Normal startup is resident and windowless. A hidden top-level native control window registers fixed `Ctrl+Alt+P` as `MOD_CONTROL | MOD_ALT | MOD_NOREPEAT` with `VK_P`; each `WM_HOTKEY` request is posted to the WPF dispatcher and admitted only from idle. The registration remains owned while the process runs, and repeated or busy activations are discarded without queueing a later capture.
 
@@ -12,7 +12,7 @@ The resident process now owns a WinForms tray icon and stable `Capture`, `Retry 
 
 Initial hotkey registration failure is recoverable: the tooltip changes to `ScreenCapHelper - hotkey unavailable`, one informational balloon is requested, tray capture remains usable, and `Retry Hotkey` becomes enabled. Successful explicit retry restores the healthy tooltip, disables retry, and requests the `Ctrl+Alt+P is now active` balloon. Explorer shell recreation is handled through the registered `TaskbarCreated` message and restores tray visibility.
 
-Phase 4 adds recoverable capture-start and clipboard-error handling, closeable app-owned blocking error UI, cancellation-aware clipboard retries, and ordered idempotent final cleanup. Verification on 2026-06-15 restored successfully, built Debug and Release with 0 warnings and 0 errors, and passed 114 focused unit tests in each configuration. Per the tray plan, the obsolete one-shot desktop suite remains deferred to Phase 5 and was not run, repaired, or used as a Phase 4 gate.
+Phase 5 converts the desktop harness to launch a resident Release process, start captures through the fixed hotkey and real tray menu, assert return to idle between sessions, and perform normal shutdown through tray `Exit` using Windows UI Automation. Fixture cleanup tracks only processes it launched; forced termination is failure cleanup only. Release verification on 2026-06-15 built with 0 warnings/errors and passed all 114 unit tests. The current restricted host denied physical cursor access before desktop execution, so the required two interactive runs remain pending on an unlocked exclusive desktop.
 
 ## Tray UI
 
@@ -109,7 +109,7 @@ The helper solution is independent of `MHookGpuScreenCap.sln` and does not refer
 
 ## Desktop Integration Tests
 
-`ScreenCapHelper.DesktopTests` still describes the completed one-shot baseline. Its process-exit expectations are intentionally deferred for conversion in tray Phase 5, and it is not Phase 3 acceptance evidence. It also requires an unlocked interactive desktop with exclusive global input access, which restricted agent sessions do not provide.
+`ScreenCapHelper.DesktopTests` now exercises the resident tray contract. It requires an unlocked interactive desktop with exclusive global input and UI Automation access; restricted agent sessions do not provide that capability.
 
 The project launches the normal Release build output and drives the real WPF process through Win32 input, window, monitor, clipboard, mutex, and dialog APIs. It does not invoke `publish.ps1` or inspect deployment output.
 
@@ -148,7 +148,7 @@ A normal launch creates the tray icon without a startup balloon and waits for a 
 - A selection is restricted to the monitor containing the mouse pointer when that capture request starts. Cross-monitor rectangles are not supported.
 - Clipboard coordinates are local to that starting monitor, in physical pixels. They are not virtual-desktop coordinates, so `x` and `y` are never negative even when the monitor is left of or above the primary display.
 - The overlay shows the live desktop and does not freeze or capture image pixels.
-- The process-level desktop suite still carries the one-shot contract and is intentionally deferred for resident conversion in Phase 5.
+- The process-level desktop suite drives global input and the notification area, so it must run serially on an exclusive unlocked Windows desktop.
 - Publishing targets self-contained Windows x64 only. ARM64 and x86 packages are not produced.
 - The .NET single-file option bundles managed application content, but WPF requires native support DLLs beside `ScreenCapHelper.exe`; deploy the whole publish folder.
 - Focus loss, `Alt+Tab`, `Alt+F4`, unexpected close, right-click, `Esc`, and zero-area selections cancel intentionally and preserve the clipboard.
@@ -156,7 +156,7 @@ A normal launch creates the tray icon without a startup balloon and waits for a 
 
 ## Manual Smoke-Test Checklist
 
-The existing desktop suite still encodes the superseded one-shot exit contract and is scheduled for conversion in tray Phase 5. During Phase 4, use only safe visual checks and tray `Exit` for normal termination:
+The desktop suite automates the resident contract, including tray `Capture` and tray `Exit`. Retain these manual visual checks:
 
 1. Confirm the black-square icon and white outline remain readable in light and dark taskbar modes, and that the menu order and shortcut text are stable.
 2. Confirm left-click and double-click do nothing, right-click opens the standard menu, and tray `Capture` starts only after the menu closes.

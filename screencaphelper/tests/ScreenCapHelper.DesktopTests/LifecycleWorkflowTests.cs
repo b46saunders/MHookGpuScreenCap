@@ -5,6 +5,35 @@ namespace ScreenCapHelper.DesktopTests;
 public sealed class LifecycleWorkflowTests(DesktopTestEnvironment environment) : DesktopTestBase(environment)
 {
     [Fact]
+    public async Task ReusesOneProcessAcrossHotKeyTrayAndCancellationCyclesThenExitsThroughTray()
+    {
+        MonitorInfo monitor = Environment.PrimaryMonitor;
+        using ClipboardScope clipboard = new($"desktop-resident-{Guid.NewGuid():N}");
+        await using ScreenCapHelperProcess process = await LaunchResidentAsync(monitor);
+
+        _ = await CaptureByHotKeyAsync(process);
+        NativeInput.Drag(DesktopTestEnvironment.Inset(monitor, 100, 100), DesktopTestEnvironment.Inset(monitor, 180, 160));
+        await process.WaitForNoOverlayAsync();
+        Assert.False(process.HasExited);
+        Assert.Equal(Json(100, 100, 80, 60), ClipboardScope.GetText());
+
+        _ = await CaptureByTrayAsync(process);
+        NativeInput.KeyPress(NativeInput.Escape);
+        await process.WaitForNoOverlayAsync();
+        Assert.False(process.HasExited);
+        Assert.Equal(Json(100, 100, 80, 60), ClipboardScope.GetText());
+
+        _ = await CaptureByHotKeyAsync(process);
+        NativeInput.Drag(DesktopTestEnvironment.Inset(monitor, 120, 110), DesktopTestEnvironment.Inset(monitor, 170, 150));
+        await process.WaitForNoOverlayAsync();
+        Assert.False(process.HasExited);
+        Assert.Equal(Json(120, 110, 50, 40), ClipboardScope.GetText());
+
+        Assert.Equal(0, await process.ExitThroughTrayAsync());
+        Environment.AssertClean();
+    }
+
+    [Fact]
     public async Task SecondInstanceIsRejectedAndMutexCanBeReacquired()
     {
         MonitorInfo monitor = Environment.PrimaryMonitor;
@@ -16,14 +45,14 @@ public sealed class LifecycleWorkflowTests(DesktopTestEnvironment environment) :
             Assert.Empty(second.Windows());
 
             NativeInput.KeyPress(NativeInput.Escape);
-            Assert.Equal(1, await owner.WaitForExitAsync());
+            await owner.WaitForNoOverlayAsync();
+            Assert.Equal(0, await owner.ExitThroughTrayAsync());
         }
 
-        (ScreenCapHelperProcess third, _) = await LaunchOnAsync(monitor);
+        ScreenCapHelperProcess third = await LaunchResidentAsync(monitor);
         await using (third)
         {
-            NativeInput.KeyPress(NativeInput.Escape);
-            Assert.Equal(1, await third.WaitForExitAsync());
+            Assert.Equal(0, await third.ExitThroughTrayAsync());
         }
 
         Environment.AssertClean();
