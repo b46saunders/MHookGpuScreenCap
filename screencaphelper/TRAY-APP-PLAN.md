@@ -264,8 +264,8 @@ Do not describe planned work as completed work.
 | ---: | --- | --- | --- |
 | 1. Resident lifetime and reusable capture orchestration | Complete | Debug/Release unit: 70 passed | Approved 2026-06-15 |
 | 2. Hidden message window and global hotkey | Complete | Debug/Release unit: 86 passed | Approved 2026-06-15 |
-| 3. Tray UI, icon, notifications, and Explorer recovery | In progress | Pending | Pending |
-| 4. Recoverable errors and final shutdown | Not started | Pending | Pending |
+| 3. Tray UI, icon, notifications, and Explorer recovery | Complete | Debug/Release unit: 102 passed | Approved 2026-06-15 |
+| 4. Recoverable errors and final shutdown | In progress | Pending | Pending |
 | 5. Unit and desktop integration test conversion | Not started | Pending | Pending |
 | 6. Publishing, documentation, and final validation | Not started | Pending | Pending |
 
@@ -364,6 +364,21 @@ Phase gate:
 
 - Manual tray checks confirm icon readability in light and dark taskbar modes, stable menu behavior, no left/double-click action, hotkey failure/retry state, and Explorer-recovery logic where safely testable.
 - Full Debug/Release unit suite passes with zero warnings/errors.
+
+Phase 3 implementation notes (2026-06-15):
+
+- Enabled built-in WinForms support and added a process-owned `NotifyIcon`/`ContextMenuStrip` tray service with the stable `Capture`, `Retry Hotkey`, separator, and `Exit` layout. `Capture` displays `Ctrl+Alt+P`; retry remains visible and is enabled only while registration is unavailable.
+- Added a dedicated embedded application/tray icon containing PNG-backed `16`, `20`, `24`, `32`, `40`, `48`, and `256` pixel frames. The design is a black square with a thin white outline; the 256-pixel frame was visually inspected and the ICO directory/frame dimensions were validated.
+- Tray infrastructure is created before the first hotkey registration attempt. Capture remains disabled through startup, becomes available only while idle, and is disabled during capture. Tray `Exit` remains wired while busy, with the complete shutdown policy deliberately left for Phase 4.
+- Tray `Capture` is deferred until the context menu `Closed` event. Hotkey messages are also rejected while the menu is open. Opening the menu during capture therefore permits the existing focus-loss cancellation to finish before any menu capture command can execute.
+- Added healthy and unavailable tooltip states, one non-blocking initial hotkey-failure balloon, explicit retry failure presentation, and the required retry-success balloon. Informational notifications have no dialog fallback.
+- Registered the broadcast `TaskbarCreated` message and routed it through the hidden top-level native control window to restore `NotifyIcon` visibility without restarting Explorer in tests.
+- Added focused tray abstractions/controllers and unit coverage for startup/busy/idle menu states, stable labels, deferred capture dispatch, retry success/failure, tooltip/notification state, left/double-click no-op policy, shell-message registration, `TaskbarCreated` dispatch, tray restoration, and disposal. The concrete tray view now explicitly disposes its cloned icon with the notification resources.
+- Updated `App.xaml.cs`, project WinForms/icon settings, native/shell message integration, `README.md`, and historical `PLAN.md`; added the icon, tray service files, shell registration files, and focused tests. Desktop tests and unrelated repository paths were untouched.
+- Verification ran sequentially from `screencaphelper`: restore succeeded; Debug and Release builds each completed with 0 warnings and 0 errors; focused Debug and Release unit runs each passed 102, failed 0, skipped 0; `git diff --check` passed. Desktop tests were intentionally not run.
+- Manual evidence in this session was limited to static icon inspection and unit-level shell/menu behavior. Residual interactive checks are taskbar readability in light/dark modes, notification suppression, controlled hotkey conflict/retry, real menu focus-loss cancellation, and Explorer recreation; Explorer was not restarted.
+- Deliberately deferred Phase 4+ work: recoverable monitor/capture-start and clipboard policy, app-owned blocking-dialog busy state, complete tray `Exit` cleanup, desktop-suite conversion, publishing, and final documentation.
+- User approved Phase 3 on 2026-06-15. Implementation commit: `96318f5` (`Add ScreenCapHelper tray interface`).
 
 ## Phase 4: Recoverable Errors And Final Shutdown
 
