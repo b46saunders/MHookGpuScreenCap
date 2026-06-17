@@ -437,3 +437,6 @@ TestResults/
 /screencaphelper/publish/
 /screencaphelper/**/log-latest.txt
 /screencaphelper/**/log-latest.*.old
+
+/runtime-deps
+/.idea

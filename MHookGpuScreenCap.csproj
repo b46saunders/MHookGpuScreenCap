@@ -32,4 +32,23 @@
         <Page Remove="screencaphelper\**\*.xaml" />
     </ItemGroup>
 
+    <ItemGroup>
+      <None Remove="runtime-deps\nvinfer_10.dll" />
+      <Content Include="runtime-deps\nvinfer_10.dll">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </Content>
+      <None Remove="runtime-deps\nvinfer_builder_resource_sm89_10.dll" />
+      <Content Include="runtime-deps\nvinfer_builder_resource_sm89_10.dll">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </Content>
+      <None Remove="runtime-deps\nvinfer_plugin_10.dll" />
+      <Content Include="runtime-deps\nvinfer_plugin_10.dll">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </Content>
+      <None Remove="runtime-deps\nvonnxparser_10.dll" />
+      <Content Include="runtime-deps\nvonnxparser_10.dll">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </Content>
+    </ItemGroup>
+
 </Project>

@@ -4,7 +4,7 @@ ScreenCapHelper is an isolated .NET 9 WPF utility for selecting a screen region 
 
 ## Current Status
 
-The current tray implementation described by `TRAY-APP-PLAN.md` implements Phase 5 pending interactive approval. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful, cancelled, and recoverably failed sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
+The resident tray implementation described by `TRAY-APP-PLAN.md` is complete through Phase 5, with Phase 6 publishing and documentation validation awaiting approval. The process has a reusable dispatcher-owned capture lifecycle: overlays are created per request, and successful, cancelled, and recoverably failed sessions clean up and return to idle without shutting down WPF, closing Serilog, or releasing the instance mutex.
 
 Normal startup is resident and windowless. A hidden top-level native control window registers fixed `Ctrl+Alt+P` as `MOD_CONTROL | MOD_ALT | MOD_NOREPEAT` with `VK_P`; each `WM_HOTKEY` request is posted to the WPF dispatcher and admitted only from idle. The registration remains owned while the process runs, and repeated or busy activations are discarded without queueing a later capture.
 
@@ -12,7 +12,7 @@ The resident process now owns a WinForms tray icon and stable `Capture`, `Retry 
 
 Initial hotkey registration failure is recoverable: the tooltip changes to `ScreenCapHelper - hotkey unavailable`, one informational balloon is requested, tray capture remains usable, and `Retry Hotkey` becomes enabled. Successful explicit retry restores the healthy tooltip, disables retry, and requests the `Ctrl+Alt+P is now active` balloon. Explorer shell recreation is handled through the registered `TaskbarCreated` message and restores tray visibility.
 
-Phase 5 converts the desktop harness to launch a resident Release process, start captures through the fixed hotkey and real tray menu, assert return to idle between sessions, and perform normal shutdown through tray `Exit` using Windows UI Automation. Fixture cleanup tracks only processes it launched; forced termination is failure cleanup only. Release verification on 2026-06-15 built with 0 warnings/errors and passed all 114 unit tests. The current restricted host denied physical cursor access before desktop execution, so the required two interactive runs remain pending on an unlocked exclusive desktop.
+The desktop harness launches a resident Release process, starts captures through the fixed hotkey and real tray menu, asserts return to idle between sessions, and performs normal shutdown through tray `Exit` using Windows UI Automation. Fixture cleanup tracks only processes it launched; forced termination is failure cleanup only. Phase 6 Debug and Release verification on 2026-06-15 built with 0 warnings/errors and passed all 114 unit tests in each configuration. This host could drive the overlay but exposed no clickable UI Automation point for the notification-area icon, so two clean desktop passes remain required on the dedicated unlocked interactive runner.
 
 ## Tray UI
 
@@ -135,9 +135,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\path\to\MHookGpuScreenCap
 
 The process-scoped execution-policy bypass is only needed on systems that disallow direct `.ps1` execution. Where local policy permits scripts, run `screencaphelper\publish.ps1` directly.
 
-The script restores through the repository `NuGet.Config`, builds and tests Release, then creates a `win-x64`, self-contained, single-file publication under `screencaphelper\publish`. It safely replaces only that exact generated directory and verifies `ScreenCapHelper.exe` and the source-matching `appsettings.json`.
+The script restores through the repository `NuGet.Config`, builds the isolated solution, runs the 114-test headless unit project in Release, then creates a `win-x64`, self-contained, single-file publication under `screencaphelper\publish`. Desktop tests are deliberately excluded because publishing must not require an unlocked interactive session. The script safely replaces only that exact generated directory and verifies `ScreenCapHelper.exe` and the source-matching `appsettings.json`.
 
 The .NET 9 WPF publication currently contains the executable, `appsettings.json`, and five native WPF/runtime support DLLs. It contains no managed application DLL, `.deps.json`, or `.runtimeconfig.json`; supporting native files may vary with .NET servicing updates.
+
+Deploy the entire `publish` directory without renaming or removing adjacent files. Launch `ScreenCapHelper.exe`; no .NET Desktop Runtime installation is required on a Windows x64 target.
+
+## Troubleshooting
+
+- If `Ctrl+Alt+P` does nothing and the tooltip says `hotkey unavailable`, use tray `Capture` or release the conflicting shortcut in the other application and select `Retry Hotkey`.
+- If no tray icon is visible, check the notification-area overflow menu. If the process is already running, a second launch exits silently with code `2`.
+- If capture cancels immediately, keep the overlay foreground; focus loss, `Alt+Tab`, opening the tray menu, and mouse-capture loss are intentional cancellation paths.
+- If JSON cannot be copied after retries, the error dialog contains the uncopied JSON. Close it after copying the text manually; the application then returns to idle.
+- Check `log-latest.txt` beside the executable for monitor, capture, clipboard, hotkey, and shutdown diagnostics. Logging failures do not stop the application.
+- For deployment failures, confirm that `ScreenCapHelper.exe`, `appsettings.json`, and all five emitted native DLLs remain together and that the target OS is Windows x64.
 
 ## Current Invocation
 

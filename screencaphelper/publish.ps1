@@ -30,6 +30,7 @@ try {
     $scriptDirectory = [System.IO.Path]::GetFullPath($PSScriptRoot).TrimEnd($directorySeparators)
     $solutionPath = [System.IO.Path]::GetFullPath((Join-Path $scriptDirectory 'ScreenCapHelper.sln'))
     $projectPath = [System.IO.Path]::GetFullPath((Join-Path $scriptDirectory 'src\ScreenCapHelper\ScreenCapHelper.csproj'))
+    $unitTestProjectPath = [System.IO.Path]::GetFullPath((Join-Path $scriptDirectory 'tests\ScreenCapHelper.Tests\ScreenCapHelper.Tests.csproj'))
     $appSettingsSource = [System.IO.Path]::GetFullPath((Join-Path $scriptDirectory 'src\ScreenCapHelper\appsettings.json'))
     $nugetConfigPath = [System.IO.Path]::GetFullPath((Join-Path $scriptDirectory '..\NuGet.Config'))
     $publishDirectory = [System.IO.Path]::GetFullPath((Join-Path $scriptDirectory 'publish')).TrimEnd($directorySeparators)
@@ -50,7 +51,7 @@ try {
         throw "Refusing to use unexpected publish directory: $publishDirectory"
     }
 
-    foreach ($requiredFile in @($solutionPath, $projectPath, $appSettingsSource, $nugetConfigPath)) {
+    foreach ($requiredFile in @($solutionPath, $projectPath, $unitTestProjectPath, $appSettingsSource, $nugetConfigPath)) {
         if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
             throw "Required file was not found: $requiredFile"
         }
@@ -69,7 +70,7 @@ try {
         '--configuration', 'Release'
     )
     Invoke-DotNet -Stage 'Test Release' -Arguments @(
-        'test', $solutionPath,
+        'test', $unitTestProjectPath,
         '--no-restore',
         '--no-build',
         '--configuration', 'Release'

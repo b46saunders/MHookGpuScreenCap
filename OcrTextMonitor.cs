@@ -6,18 +6,16 @@ public class OcrTextMonitor
 {
     private readonly IFrameProvider _frames;
     private readonly IOcrEngine _ocr;
-    private readonly string _regionKey;
 
-    public OcrTextMonitor(IFrameProvider frames, IOcrEngine ocr, string regionKey)
+    public OcrTextMonitor(IFrameProvider frames, IOcrEngine ocr)
     {
         _frames = frames;
         _ocr = ocr;
-        _regionKey = regionKey;
     }
 
-    public async Task<List<TextLine>> RecognizeAsync()
+    public async Task<List<TextLine>> RecognizeAsync(string regionKey)
     {
-        var frame = _frames.GetFrame(_regionKey);
+        var frame = _frames.GetFrame(regionKey);
 
         if (frame.FrameId == Guid.Empty)
         {
