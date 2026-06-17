@@ -53,6 +53,18 @@ after a few days of experimentation and after getting the really simple orchestr
 
 Below is all AI generated - its a working library that actually does work for a side project i'm working on but I would not look at the code... :vomit
 ---
+## What MHookGpuScreenCap Does
+
+MHookGpuScreenCap is a Windows-focused .NET 9 library for capturing live desktop pixels through DXGI Desktop Duplication and feeding selected regions into a CRNN OCR pipeline. The core surface is intentionally small: frame providers return captured bitmap frames, OCR code turns line crops into text, and the test tooling validates the real playback-to-capture-to-OCR path against reviewed fixtures.
+
+The library is useful when a project needs to observe text rendered by another desktop application or media playback surface without instrumenting that application directly. Its current implementation is practical rather than general-purpose: it assumes an unlocked interactive Windows desktop, a hardware GPU, configured OCR model assets, and stable capture regions. The repository also includes fixture-generation tools, reference crops, and desktop integration tests for validating timing-sensitive OCR behavior.
+
+## ScreenCapHelper
+
+[`screencaphelper`](screencaphelper/) is a separate .NET 9 WPF tray utility for selecting a screen region and copying monitor-local physical-pixel coordinates as compact JSON. It is designed as a small companion tool for choosing capture/OCR rectangles, with per-monitor DPI handling, global `Ctrl+Alt+P` activation, tray controls, clipboard retry handling, and its own isolated test suite.
+
+<video src="screencaphelper/demo.mp4" controls></video>
+
 # MHookGpuScreenCap Test Harness
 
 This repository contains the production screen-capture/OCR library and a Windows integration harness for the real playback-to-OCR path:
