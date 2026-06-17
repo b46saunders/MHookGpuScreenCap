@@ -1,3 +1,58 @@
+## "Vibe coded"
+
+## My objectives 
+
+- get models running locally
+- explore more agentic engineering workflows
+- build my own very simple "orchestration" workflow
+
+### Result
+
+- Used mattpocock's [handoff](https://github.com/mattpocock/skills/tree/main/skills/productivity/handoff) + [grill-me](https://github.com/mattpocock/skills/tree/main/skills/productivity/grill-me) to build a simple agent orchestrator workflow
+- Experimented with opencode and a few different local models but landed on `Qwen3.6-27B`. It fit nicely on my Nvidia RTX 4090 while still having enough space for my to run tiny local whisper model for my local dictation setup.
+config here :
+```
+"G:\AI\llama-cpp\llama-server.exe" ^
+  -m "G:\AI\models\Qwen3.6-27B-Q4_K_M.gguf" ^
+  --host 0.0.0.0 ^
+  --alias qwen3.6-27b ^
+  --port 8076 ^
+  --ctx-size 65536 ^
+  -ngl 999 ^
+  --flash-attn on ^
+  -ctk q8_0 ^
+  -ctv q8_0 ^
+  --jinja ^
+  --temp 0.6 ^
+  --top-p 0.95 ^
+  --top-k 40 ^
+  --repeat-penalty "1.0" ^
+  --chat-template-file "G:\AI\models\qwen3.6\qwen3.6_chat_template.txt"
+```
+
+note: to get this model working correctly with opencode I had to install the chat template to prevent it from spewing errors - see here : [huggingface Qwen-Fixed-Chat-Templates](https://huggingface.co/froggeric/Qwen-Fixed-Chat-Templates)
+
+## Orchestrator Workflow
+
+For each stage:
+
+1. **Orchestrator** spawns implementation sub-agent with stage spec from plan + handoff doc
+2. **Implementation sub-agent** completes work, builds, returns to orchestrator
+3. **Orchestrator** spawns code review sub-agent with handoff doc
+4. **Code review sub-agent**:
+   - Conducts code review
+   - Writes summary to temp dir (`/tmp/opencode/review-stage-N.md`) ONLY if critical issues found
+   - Returns: `{"requiresChanges": true/false, "filePathToCodeReviewSummary": "<path or null>"}`
+5. **Orchestrator** reads result:
+   - If `requiresChanges == true`: spawns "code review fix" sub-agent with the review summary file. Sub-agent fixes issues, verifies, returns.
+   - If `requiresChanges == false`: skip fix step.
+6. **Orchestrator** marks stage complete, commits, optionally asks user to start next stage. (I added this because I wanted to "review" if the orchestration flow itself was actually working correctly - not so much to review the code itself)
+
+---
+after a few days of experimentation and after getting the really simple orchestration system in place, letting me leave it running overnight without interruption.
+
+Below is all AI generated - its a working library that actually does work for a side project i'm working on but I would not look at the code... :vomit
+---
 # MHookGpuScreenCap Test Harness
 
 This repository contains the production screen-capture/OCR library and a Windows integration harness for the real playback-to-OCR path:
@@ -31,7 +86,7 @@ dotnet build MHookGpuScreenCap.sln --no-restore --configuration Debug
 
 Warnings are treated as errors.
 
-## Run All Current Tests
+## Run Tests
 
 ```powershell
 dotnet test MHookGpuScreenCap.sln --no-restore --no-build --configuration Debug
@@ -61,7 +116,7 @@ Fast tests only:
 dotnet test tests\MHookGpuScreenCap.Testing.UnitTests\MHookGpuScreenCap.Testing.UnitTests.csproj --no-restore --configuration Debug
 ```
 
-All current desktop integration tests:
+Desktop integration tests:
 
 ```powershell
 dotnet test tests\MHookGpuScreenCap.IntegrationTests\MHookGpuScreenCap.IntegrationTests.csproj --no-restore --configuration Debug
@@ -131,11 +186,11 @@ $env:PATH = (Resolve-Path .\runtime-deps).Path + ';' + $env:PATH
 
 TensorRT may spend roughly a minute preparing the first inference for a new crop shape. Increase the ignored local `Timeouts.OcrMilliseconds` when authoring fixtures if the default timeout expires during this one-time preparation; keep committed defaults unchanged.
 
-## Generation Spec
+## Fixture Generation Spec
 
 `validate` and `generate` consume a separate generation spec containing manually chosen timestamps and line rectangles. Rectangles use native video-relative physical pixels; each region represents one OCR text line.
 
-The current Phase 4 authoring spec is `Fixtures\example-capture.generate.json`. It uses the real native `1574x866` video dimensions, an approximately 21-second duration, reviewed `320x50` line crops, and checkpoints for the stable visible text states plus a blank center crop.
+The example authoring spec is `Fixtures\example-capture.generate.json`. It uses the real native `1574x866` video dimensions, an approximately 21-second duration, reviewed `320x50` line crops, and checkpoints for the stable visible text states plus a blank center crop.
 
 When reviewing the video manually, record every visible character transition to the nearest `100 ms` or better:
 
@@ -144,9 +199,9 @@ When reviewing the video manually, record every visible character transition to 
 00:06.700  100 / 1    -> 100 / 12
 ```
 
-These observations are used to place correctness checkpoints inside stable intervals, document editing transitions, and later verify ordered transitions at the configured `100 ms` continuous polling interval. A checkpoint should not accidentally land on a caret movement or partially typed value unless that transient state is itself an intentional test case.
+These observations are used to place correctness checkpoints inside stable intervals and document editing transitions. A checkpoint should not accidentally land on a caret movement or partially typed value unless that transient state is itself an intentional test case.
 
-Current `validate` and `generate` runs are seek-based: they seek to each specified timestamp and perform one OCR attempt per region. They do not OCR the whole video every `100 ms`. The observed DXGI capture loop ran at roughly `22-24 Hz` (`42-45 ms` per captured frame); the `100 ms` value is the planned polling cadence for the later continuous-playback test.
+`validate` and `generate` runs are seek-based: they seek to each specified timestamp and perform one OCR attempt per region. They do not OCR the whole video continuously. The observed DXGI capture loop runs at roughly `22-24 Hz` (`42-45 ms` per captured frame).
 
 For exact transition discovery, the standalone `tools\MHookGpuScreenCap.FrameTransitions` console app can inspect every decoded frame using its real presentation timestamp:
 
@@ -161,9 +216,9 @@ dotnet run --project tools\MHookGpuScreenCap.FrameTransitions -- `
   --export-dir .\TestResults\FrameTransitions\counter
 ```
 
-This is an authoring aid only. It identifies candidate transition timestamps and exports review PNGs, but approved references must still come from the real WPF -> DXGI path. Its crop coordinates are direct decoded-video pixels and can differ from the playback/DXGI fixture coordinates. The tuned command above inspected all 650 frames and found 34 candidate transition windows. Those windows were reviewed to separate character edits from selection changes and caret blinking, then used to tighten the Phase 4 timestamps and tolerances.
+This is an authoring aid only. It identifies candidate transition timestamps and exports review PNGs, but approved references must still come from the real WPF -> DXGI path. Its crop coordinates are direct decoded-video pixels and can differ from the playback/DXGI fixture coordinates.
 
-Direct decoding confirms a short `100 / 1234` state beginning near `9.900 s`. WPF `MediaElement` seeking did not render that state reliably: nearby seeks produced `123` or `1235`. It is therefore retained as exact transition evidence for the future continuous-playback test, but is not used as a seek-based checkpoint.
+Direct decoding confirms a short `100 / 1234` state beginning near `9.900 s`. WPF `MediaElement` seeking does not render that state reliably: nearby seeks can produce `123` or `1235`. It is therefore not used as a seek-based checkpoint.
 
 ## Validate The Real Pipeline
 
@@ -174,7 +229,7 @@ dotnet run --no-restore --project tests\MHookGpuScreenCap.TestTools -- `
   validate `
   --settings .\appsettings.json `
   --spec .\Fixtures\example-capture.generate.json `
-  --output .\TestResults\DesktopIntegration\phase4-tightened-validate
+  --output .\TestResults\DesktopIntegration\example-capture-validate
 ```
 
 The specified validation output directory must be empty or absent.
@@ -228,7 +283,7 @@ Targeted generation replaces only the named entries in `draft.expected.json` and
 
 Review the draft JSON, OCR text, PNG crops, and diagnostics manually before promoting any files into `Fixtures`. Fixture promotion is intentionally not automated.
 
-## Phase 4 Approved Fixture
+## Approved Example Fixture
 
 The approved fixture lives under:
 
@@ -267,7 +322,7 @@ The current reviewed stable states are:
 | `typed-null` | `19,500 ms` | `+-500 ms` | `NULL / ABC` |
 | `blank-center` | `12,000 ms` | `+-500 ms` | visually blank; OCR currently proposes `EP` |
 
-The timestamps, rectangles, expected text, 16 reference PNGs, threshold overrides, `1234` transition-only exclusion, and blank-checkpoint exception were approved on June 15, 2026. Phase 4 is complete; the committed fixture is the source of truth for Phase 5 checkpoint tests.
+The committed fixture manifest and PNG references are the source of truth for the example capture.
 
 ## Tool Exit Codes
 
@@ -318,22 +373,3 @@ Verify that the model and dictionary are compatible, readable, and correctly con
 ### Host failure
 
 Inspect the reported stable `log-latest.txt` path plus `tool.log`. The harness forcibly terminates the host process tree if graceful cleanup times out.
-
-## Current Implementation Status
-
-Implemented:
-
-- Fast harness unit tests.
-- WPF playback-host contract tests.
-- Real DXGI capture-path test.
-- Fixture-tool validation, full draft generation, and targeted draft regeneration.
-- A real Phase 4 generation spec and reviewed candidate generated through WPF, MagicOnion, HDR DXGI capture, and TensorRT OCR.
-
-Not implemented yet:
-
-- Approved manifest-driven OCR checkpoint assertion tests.
-- Continuous-playback milestone tests.
-- Automated fixture promotion.
-- CI workflow configuration.
-
-The detailed architecture, decisions, phase history, and verification evidence remain in [plan-testharness.md](plan-testharness.md).
